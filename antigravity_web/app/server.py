@@ -239,9 +239,9 @@ class AuthFlowManager:
             self.exit_code = None
 
             master_fd, slave_fd = pty.openpty()
-            # Set generous terminal dimensions so URLs don't wrap awkwardly
+            # Set very wide terminal dimensions so long OAuth URLs never wrap
             try:
-                winsize = struct.pack("HHHH", 40, 200, 0, 0)
+                winsize = struct.pack("HHHH", 50, 1000, 0, 0)
                 fcntl.ioctl(slave_fd, termios.TIOCSWINSZ, winsize)
             except Exception:  # noqa: BLE001
                 pass
@@ -294,17 +294,22 @@ class AuthFlowManager:
         return os.read(fd, 4096)
 
     def _detect_url(self) -> None:
-        # Join lines only when checking for wrapped OAuth URLs
-        matches = URL_RE.findall(self.output_buffer)
+        # Remove line breaks that split a long OAuth URL inside the box/terminal
+        normalized = self.output_buffer.replace("\r", "")
+        matches = URL_RE.findall(normalized)
         if not matches:
             return
         for url in reversed(matches):
             clean = url.rstrip(".,);]")
-            # Strip trailing OSC 8 markers if glued to the URL
-            for marker in ("8;;", "→"):
+            for marker in ("8;;", "→", "─"):
                 if marker in clean:
                     clean = clean.split(marker, 1)[0]
-            if "accounts.google.com" in clean or "oauth" in clean.lower() or "antigravity.google" in clean:
+            if "accounts.google.com" in clean:
+                # Only surface the Google OAuth URL when it is complete
+                if "response_type=" in clean and "client_id=" in clean and "state=" in clean:
+                    self.detected_url = clean
+                    return
+            elif "oauth" in clean.lower() and "response_type=" in clean:
                 self.detected_url = clean
                 return
 
