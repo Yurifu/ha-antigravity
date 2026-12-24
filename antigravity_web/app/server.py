@@ -46,13 +46,17 @@ UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
 STATE_DIR.mkdir(parents=True, exist_ok=True)
 
 FALLBACK_MODELS = [
-    {"id": "", "label": "Por defecto (agy)"},
-    {"id": "gemini-4-neon", "label": "Gemini 4 Neon"},
-    {"id": "gemini-4-carbon", "label": "Gemini 4 Carbon"},
-    {"id": "gemini-4-helium", "label": "Gemini 4 Helium"},
-    {"id": "gemini-4-hydrogen", "label": "Gemini 4 Hydrogen"},
-    {"id": "gemini-pro-orchestrator", "label": "Orchestrator"},
+    {"id": "", "label": "Por defecto (agy)", "supports_xhigh": True, "variants": {}},
+    {"id": "gemini-4-neon", "label": "Gemini 4 Neon", "supports_xhigh": True, "variants": {}},
+    {"id": "gemini-4-carbon", "label": "Gemini 4 Carbon", "supports_xhigh": False, "variants": {}},
+    {"id": "gemini-4-helium", "label": "Gemini 4 Helium", "supports_xhigh": False, "variants": {}},
+    {"id": "gemini-4-hydrogen", "label": "Gemini 4 Hydrogen", "supports_xhigh": False, "variants": {}},
+    {"id": "gemini-pro-orchestrator", "label": "Orchestrator", "supports_xhigh": False, "variants": {}},
 ]
+
+EFFORT_LEVELS = ("low", "medium", "high", "xhigh")
+EFFORT_SUFFIX_RE = re.compile(r"[-_](low|medium|high|xhigh|extra)$", re.IGNORECASE)
+EFFORT_LABEL_RE = re.compile(r"\s*\((low|medium|high|xhigh|extra)\)\s*$", re.IGNORECASE)
 
 _models_cache: dict[str, Any] = {"ts": 0.0, "models": FALLBACK_MODELS}
 
@@ -60,21 +64,20 @@ _models_cache: dict[str, Any] = {"ts": 0.0, "models": FALLBACK_MODELS}
 def load_ui_settings() -> dict[str, Any]:
     defaults = {
         "model": DEFAULT_MODEL,
+        "effort": "high",
         "permission_mode": PERMISSION_MODE,
     }
     if UI_SETTINGS_FILE.exists():
         try:
             loaded = json.loads(UI_SETTINGS_FILE.read_text(encoding="utf-8"))
             if isinstance(loaded, dict):
-                defaults.update(
-                    {
-                        k: v
-                        for k, v in loaded.items()
-                        if k in ("model", "permission_mode") and isinstance(v, str)
-                    }
-                )
+                for k in ("model", "effort", "permission_mode"):
+                    if k in loaded and isinstance(loaded[k], str):
+                        defaults[k] = loaded[k]
         except Exception as exc:  # noqa: BLE001
             logger.warning("Failed to load ui_settings.json: %s", exc)
+    if defaults["effort"] not in EFFORT_LEVELS:
+        defaults["effort"] = "high"
     return defaults
 
 
@@ -82,6 +85,8 @@ def save_ui_settings(updates: dict[str, Any]) -> dict[str, Any]:
     current = load_ui_settings()
     if "model" in updates and isinstance(updates["model"], str):
         current["model"] = updates["model"].strip()
+    if "effort" in updates and str(updates["effort"]).lower() in EFFORT_LEVELS:
+        current["effort"] = str(updates["effort"]).lower()
     if "permission_mode" in updates and updates["permission_mode"] in (
         "default",
         "accept-edits",
@@ -94,42 +99,110 @@ def save_ui_settings(updates: dict[str, Any]) -> dict[str, Any]:
     return current
 
 
-def parse_models_output(raw: str) -> list[dict[str, str]]:
-    """Parse `agy models` output into [{id, label}] with safe fallback."""
-    found: list[dict[str, str]] = [{"id": "", "label": "Por defecto (agy)"}]
-    seen = {""}
+def _split_model_effort(mid: str, label: str) -> tuple[str, str, str | None]:
+    """Return (base_id, base_label, effort_tier_or_none)."""
+    effort: str | None = None
+    base_id = mid
+    m_id = EFFORT_SUFFIX_RE.search(mid)
+    if m_id:
+        raw_e = m_id.group(1).lower()
+        effort = "xhigh" if raw_e == "extra" else raw_e
+        base_id = mid[: m_id.start()]
+
+    base_label = label
+    m_lbl = EFFORT_LABEL_RE.search(label)
+    if m_lbl:
+        if not effort:
+            raw_e = m_lbl.group(1).lower()
+            effort = "xhigh" if raw_e == "extra" else raw_e
+        base_label = label[: m_lbl.start()].strip()
+
+    # Clean duplicate id appended in parentheses if it matches base_id
+    if base_label.lower() == base_id.lower() and "-" in base_id:
+        base_label = base_id.replace("-", " ").title()
+    return base_id, base_label, effort
+
+
+def parse_models_output(raw: str) -> list[dict[str, Any]]:
+    """Parse `agy models` output and deduplicate effort variants into single base models."""
+    groups: dict[str, dict[str, Any]] = {
+        "": {"id": "", "label": "Por defecto (agy)", "supports_xhigh": True, "variants": {}}
+    }
+
+    def register(mid: str, label: str) -> None:
+        base_id, base_label, effort = _split_model_effort(mid, label)
+        if not base_id:
+            return
+        entry = groups.setdefault(
+            base_id,
+            {
+                "id": base_id,
+                "label": base_label or base_id,
+                "supports_xhigh": False,
+                "variants": {},
+            },
+        )
+        # Prefer cleaner label without extra raw ID
+        if base_label and (entry["label"] == base_id or len(base_label) < len(entry["label"])):
+            entry["label"] = base_label
+        if effort:
+            entry["variants"][effort] = mid
+            if effort == "xhigh":
+                entry["supports_xhigh"] = True
+        else:
+            # Bare model ID supports --effort flag
+            entry["supports_xhigh"] = "neon" in base_id.lower() or entry["supports_xhigh"]
+
     for raw_line in strip_ansi(raw).splitlines():
         line = raw_line.strip().lstrip("•*-→> ").strip()
         if not line or line.lower().startswith(("available", "models", "usage", "note:", "---")):
             continue
-        # Try JSON array/object if agy outputs structured text
         if line.startswith("{"):
             try:
                 item = json.loads(line)
                 mid = str(item.get("id") or item.get("name") or "").strip()
                 label = str(item.get("label") or item.get("display_name") or mid).strip()
-                if mid and mid not in seen:
-                    seen.add(mid)
-                    found.append({"id": mid, "label": label})
+                if mid:
+                    register(mid, label)
                 continue
             except json.JSONDecodeError:
                 pass
-        # Match whitespace/tab separated "model-id   Display Name" or single token
-        parts = re.split(r"\s{2,}|\t+", line, maxsplit=1)
-        first = parts[0].strip().strip("`")
-        if re.match(r"^[a-zA-Z0-9][a-zA-Z0-9._:/-]{2,}$", first) and first not in seen:
-            label = parts[1].strip() if len(parts) > 1 and parts[1].strip() else first
-            seen.add(first)
-            found.append({"id": first, "label": label})
-            continue
         # Match "Display Name (model-id)"
         m = re.match(r"^(.+?)\s*\(([a-zA-Z0-9._:/-]+)\)", line)
         if m:
-            label, mid = m.group(1).strip(), m.group(2).strip()
-            if mid and mid not in seen:
-                seen.add(mid)
-                found.append({"id": mid, "label": f"{label} ({mid})"})
-    return found if len(found) > 1 else FALLBACK_MODELS
+            register(m.group(2).strip(), m.group(1).strip())
+            continue
+        # Match whitespace/tab separated "model-id   Display Name" or single token
+        parts = re.split(r"\s{2,}|\t+", line, maxsplit=1)
+        first = parts[0].strip().strip("`")
+        if re.match(r"^[a-zA-Z0-9][a-zA-Z0-9._:/-]{2,}$", first):
+            label = parts[1].strip() if len(parts) > 1 and parts[1].strip() else first
+            register(first, label)
+
+    result = list(groups.values())
+    return result if len(result) > 1 else FALLBACK_MODELS
+
+
+def resolve_model_and_effort(model_id: str, effort: str) -> tuple[str, str | None]:
+    """Avoid --effort conflict when agy models publishes pre-scoped effort variants."""
+    eff = effort.lower() if effort.lower() in EFFORT_LEVELS else "high"
+    if not model_id:
+        return "", eff
+    # If caller already passed a suffixed model id, don't duplicate --effort
+    if EFFORT_SUFFIX_RE.search(model_id):
+        return model_id, None
+    for m in _models_cache.get("models", []):
+        if m.get("id") == model_id:
+            variants = m.get("variants") or {}
+            if variants:
+                # Pick exact variant if available, else nearest fallback
+                if eff in variants:
+                    return variants[eff], None
+                for fb in ("high", "medium", "low"):
+                    if fb in variants:
+                        return variants[fb], None
+                return next(iter(variants.values())), None
+    return model_id, eff
 
 
 def get_available_models(force: bool = False) -> list[dict[str, str]]:
@@ -636,6 +709,7 @@ async def handle_status(_request: web.Request) -> web.Response:
             "workspace_dir": WORKSPACE_DIR,
             "workspace_exists": Path(WORKSPACE_DIR).exists(),
             "model": ui["model"],
+            "effort": ui["effort"],
             "permission_mode": ui["permission_mode"],
             "max_upload_mb": MAX_UPLOAD_MB,
             "ha_api_available": bool(SUPERVISOR_TOKEN),
@@ -650,7 +724,9 @@ async def handle_models(request: web.Request) -> web.Response:
     loop = asyncio.get_running_loop()
     models = await loop.run_in_executor(None, get_available_models, force)
     ui = load_ui_settings()
-    return web.json_response({"models": models, "current_model": ui["model"]})
+    return web.json_response(
+        {"models": models, "current_model": ui["model"], "current_effort": ui["effort"]}
+    )
 
 
 async def handle_get_settings(_request: web.Request) -> web.Response:
@@ -826,7 +902,9 @@ async def handle_chat_stream(request: web.Request) -> web.StreamResponse:
     user_text = str(body.get("message") or "").strip()
     attachments = body.get("attachments") or []
     ui = load_ui_settings()
-    model_override = str(body.get("model") if "model" in body else ui["model"]).strip()
+    model_req = str(body.get("model") if "model" in body else ui["model"]).strip()
+    effort_req = str(body.get("effort") if "effort" in body else ui["effort"]).strip().lower()
+    model_override, effort_flag = resolve_model_and_effort(model_req, effort_req)
     active_perm_mode = ui["permission_mode"]
 
     if not user_text and not attachments:
@@ -892,6 +970,8 @@ async def handle_chat_stream(request: web.Request) -> web.StreamResponse:
         cmd.extend(["--conversation", str(session["agy_conversation_id"])])
     if model_override:
         cmd.extend(["--model", model_override])
+    if effort_flag:
+        cmd.extend(["--effort", effort_flag])
     if active_perm_mode == "auto-approve":
         cmd.append("--dangerously-skip-permissions")
     cmd.extend(["-p", full_prompt])

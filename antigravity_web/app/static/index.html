@@ -462,11 +462,109 @@
       border-radius: 8px;
       padding: 5px 8px;
       font-size: 12px;
-      max-width: 190px;
+      max-width: 175px;
       outline: none;
       cursor: pointer;
     }
     .model-select:hover, .model-select:focus { border-color: var(--accent); }
+
+    /* Effort number-line + xhigh toggle */
+    .effort-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 6px 12px;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg-panel);
+      font-size: 12px;
+    }
+    .effort-slider-group {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex: 1;
+      min-width: 220px;
+      max-width: 380px;
+    }
+    .effort-label {
+      color: var(--text-muted);
+      font-weight: 500;
+      white-space: nowrap;
+    }
+    .effort-track {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .effort-track input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent);
+      cursor: pointer;
+      height: 5px;
+    }
+    .effort-track input[type="range"]:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+      accent-color: var(--warn);
+    }
+    .effort-ticks {
+      display: flex;
+      justify-content: space-between;
+      font-size: 10.5px;
+      color: var(--text-muted);
+      padding: 0 2px;
+    }
+    .effort-ticks span.active {
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .effort-ticks span.locked-active {
+      color: var(--warn);
+      font-weight: 600;
+    }
+
+    /* Toggle switch for xhigh */
+    .xhigh-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+      user-select: none;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+    .xhigh-toggle input { display: none; }
+    .switch-track {
+      width: 36px;
+      height: 20px;
+      border-radius: 999px;
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      position: relative;
+      transition: background 0.18s, border-color 0.18s;
+    }
+    .switch-thumb {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: var(--text-muted);
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      transition: transform 0.18s, background 0.18s;
+    }
+    .xhigh-toggle input:checked + .switch-track {
+      background: rgba(245, 158, 11, 0.25);
+      border-color: var(--warn);
+    }
+    .xhigh-toggle input:checked + .switch-track .switch-thumb {
+      transform: translateX(16px);
+      background: var(--warn);
+    }
+    .xhigh-toggle.active { color: var(--warn); font-weight: 600; }
 
     /* Slash Command Popup */
     .composer-inner { position: relative; max-width: 860px; margin: 0 auto; }
@@ -800,6 +898,25 @@
         </div>
       </header>
 
+      <div class="effort-bar" id="effortBar">
+        <div class="effort-slider-group">
+          <span class="effort-label">Effort:</span>
+          <div class="effort-track">
+            <input type="range" id="effortRange" min="0" max="2" step="1" value="2" />
+            <div class="effort-ticks">
+              <span data-tick="0">Low</span>
+              <span data-tick="1">Medium</span>
+              <span data-tick="2">High</span>
+            </div>
+          </div>
+        </div>
+        <label class="xhigh-toggle" id="xhighToggleLabel" title="Activa esfuerzo extra (xhigh) y bloquea la recta en High">
+          <input type="checkbox" id="xhighToggle" />
+          <span class="switch-track"><span class="switch-thumb"></span></span>
+          <span>xhigh</span>
+        </label>
+      </div>
+
       <section class="messages" id="messages">
         <div class="empty-state" id="emptyState">
           <h2>Antigravity listo en tu Home Assistant</h2>
@@ -896,14 +1013,18 @@
       authPoll: null,
       detectedUrl: null,
       model: "",
+      effort: "high",
       permissionMode: "default",
       slashOpen: false,
       slashIndex: 0,
       slashFiltered: [],
     };
 
+    const EFFORT_STEPS = ["low", "medium", "high"];
+
     const SLASH_COMMANDS = [
       { cmd: "/model", desc: "Cambiar el modelo activo", local: true },
+      { cmd: "/effort", desc: "Ajustar nivel de esfuerzo (low/med/high/xhigh)", local: true },
       { cmd: "/permissions", desc: "Alternar permisos (default / auto-approve)", local: true },
       { cmd: "/new", desc: "Iniciar nueva conversación", local: true },
       { cmd: "/clear", desc: "Limpiar vista de mensajes", local: true },
@@ -1000,6 +1121,34 @@
       el.innerHTML = `${active ? '<span class="pulse"></span>' : ""}<span>${escapeHtml(text)}</span>`;
     }
 
+    function updateEffortUI(effort) {
+      const val = (effort || "high").toLowerCase();
+      state.effort = ["low", "medium", "high", "xhigh"].includes(val) ? val : "high";
+      const range = $("effortRange");
+      const toggle = $("xhighToggle");
+      const label = $("xhighToggleLabel");
+      const isXHigh = state.effort === "xhigh";
+
+      toggle.checked = isXHigh;
+      label.classList.toggle("active", isXHigh);
+      range.disabled = isXHigh;
+
+      if (isXHigh) {
+        range.value = "2"; // Auto-jump to High and lock
+      } else {
+        const idx = EFFORT_STEPS.indexOf(state.effort);
+        range.value = String(idx >= 0 ? idx : 2);
+      }
+
+      document.querySelectorAll(".effort-ticks span").forEach((sp) => {
+        sp.classList.remove("active", "locked-active");
+        if (sp.dataset.tick === range.value) {
+          sp.classList.add(isXHigh ? "locked-active" : "active");
+        }
+      });
+      $("modelHint").textContent = `${state.model || "Modelo por defecto"} · Effort: ${state.effort} · Permisos: ${state.permissionMode}`;
+    }
+
     async function loadStatus() {
       try {
         const res = await fetch("./api/status");
@@ -1025,7 +1174,7 @@
         $("wsBadge").textContent = s.workspace_dir || "/config";
         state.model = s.model || "";
         state.permissionMode = s.permission_mode || "default";
-        $("modelHint").textContent = `${state.model || "Modelo por defecto"} · Permisos: ${state.permissionMode}`;
+        updateEffortUI(s.effort || state.effort);
         if ($("modelSelect").value !== state.model) {
           ensureModelOption(state.model);
           $("modelSelect").value = state.model;
@@ -1061,7 +1210,7 @@
         ensureModelOption(current);
         sel.value = current;
         state.model = current;
-        $("modelHint").textContent = `${state.model || "Modelo por defecto"} · Permisos: ${state.permissionMode}`;
+        updateEffortUI(data.current_effort || state.effort);
       } catch {}
     }
 
@@ -1075,7 +1224,7 @@
         const updated = await res.json();
         state.model = updated.model || "";
         state.permissionMode = updated.permission_mode || "default";
-        $("modelHint").textContent = `${state.model || "Modelo por defecto"} · Permisos: ${state.permissionMode}`;
+        updateEffortUI(updated.effort || state.effort);
       }
     }
 
@@ -1134,6 +1283,9 @@
         await loadModels(true);
         $("modelSelect").focus();
         appendMessageEl("assistant", "Usa la lista desplegable **Modelo** en la barra superior para cambiar de modelo (o recarga con `/model`).\n\nModelo actual: `" + (state.model || "por defecto (agy)") + "`");
+      } else if (item.cmd === "/effort") {
+        $("effortRange").focus();
+        appendMessageEl("assistant", `Ajusta el nivel de **Effort** con la recta numérica (\`Low\` / \`Medium\` / \`High\`) o activa el switch **\`xhigh\`** arriba.\n\nNivel actual: \`${state.effort}\``);
       } else if (item.cmd === "/permissions") {
         const next = state.permissionMode === "auto-approve" ? "default" : "auto-approve";
         await saveSetting({ permission_mode: next });
@@ -1398,6 +1550,7 @@
             message: text,
             attachments: atts,
             model: state.model,
+            effort: state.effort,
           }),
         });
 
@@ -1587,6 +1740,17 @@
       await saveSetting({ model: next });
       setStatus(`Modelo cambiado a: ${next || "Por defecto (agy)"}`);
       setTimeout(() => setStatus(""), 2500);
+    });
+    $("effortRange").addEventListener("input", async (e) => {
+      if ($("xhighToggle").checked) return;
+      const eff = EFFORT_STEPS[Number(e.target.value)] || "high";
+      updateEffortUI(eff);
+      await saveSetting({ effort: eff });
+    });
+    $("xhighToggle").addEventListener("change", async (e) => {
+      const eff = e.target.checked ? "xhigh" : "high";
+      updateEffortUI(eff);
+      await saveSetting({ effort: eff });
     });
     $("prompt").addEventListener("paste", (e) => {
       const items = e.clipboardData?.items || [];
