@@ -455,49 +455,168 @@
       50% { opacity: 1; transform: scale(1.15); }
     }
 
-    .model-select {
-      background: var(--bg-elev);
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 5px 8px;
-      font-size: 12px;
-      max-width: 175px;
-      outline: none;
-      cursor: pointer;
+    /* Antigravity App-style Model Picker Popover */
+    .model-picker-wrap {
+      position: relative;
     }
-    .model-select:hover, .model-select:focus { border-color: var(--accent); }
+    .model-trigger {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      background: #1c1f26;
+      color: var(--text);
+      border: 1px solid #2e333f;
+      border-radius: 10px;
+      padding: 6px 11px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .model-trigger:hover {
+      background: #242832;
+      border-color: #3f4656;
+    }
+    .model-trigger .mt-effort {
+      color: var(--text-muted);
+      font-weight: 400;
+      font-size: 12px;
+    }
+    .model-trigger .mt-caret {
+      color: var(--text-muted);
+      font-size: 11px;
+      margin-left: 2px;
+    }
 
-    /* Effort number-line + xhigh toggle */
-    .effort-bar {
+    .model-popover {
+      position: absolute;
+      top: calc(100% + 8px);
+      right: 0;
+      width: 315px;
+      background: #14161b;
+      border: 1px solid #2a2e38;
+      border-radius: 14px;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.65);
+      display: none;
+      flex-direction: column;
+      overflow: hidden;
+      z-index: 45;
+    }
+    .model-popover.open { display: flex; }
+
+    .mp-header {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 10px;
-      padding: 6px 12px;
-      border-bottom: 1px solid var(--border);
-      background: var(--bg-panel);
-      font-size: 12px;
+      padding: 11px 14px 8px;
+      color: var(--text-muted);
+      font-size: 12.5px;
+      font-weight: 500;
     }
-    .effort-slider-group {
+    .mp-refresh {
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      cursor: pointer;
+      font-size: 15px;
+      padding: 2px 5px;
+      border-radius: 6px;
+      line-height: 1;
+    }
+    .mp-refresh:hover { background: #232732; color: var(--text); }
+
+    .mp-list {
+      display: flex;
+      flex-direction: column;
+      padding: 2px 6px 8px;
+      max-height: 310px;
+      overflow-y: auto;
+    }
+    .mp-item {
       display: flex;
       align-items: center;
       gap: 10px;
-      flex: 1;
-      min-width: 220px;
-      max-width: 380px;
+      padding: 8px 10px;
+      border-radius: 9px;
+      cursor: pointer;
+      border: none;
+      background: transparent;
+      color: #c9ced9;
+      font-family: var(--font);
+      font-size: 13.5px;
+      text-align: left;
+      width: 100%;
+      transition: background 0.12s, color 0.12s;
     }
-    .effort-label {
-      color: var(--text-muted);
-      font-weight: 500;
+    .mp-item:hover { background: #1f232c; color: #fff; }
+    .mp-item.active {
+      background: #1e222b;
+      color: #ffffff;
+      font-weight: 600;
+    }
+    .mp-icon {
+      width: 18px;
+      height: 18px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .mp-name {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
       white-space: nowrap;
     }
-    .effort-track {
-      flex: 1;
+    .mp-sub {
+      color: #8b92a1;
+      font-weight: 400;
+      font-size: 12.5px;
+    }
+    .mp-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: #232730;
+      color: #b7becb;
+      border: 1px solid #303542;
+      border-radius: 999px;
+      padding: 1px 7px;
+      font-size: 11px;
+      font-weight: 500;
+    }
+    .mp-right {
+      color: #8b92a1;
+      font-size: 13px;
+      flex-shrink: 0;
+    }
+    .mp-item.active .mp-right { color: #e6e9f0; }
+
+    /* Effort footer inside popover */
+    .mp-effort {
+      border-top: 1px solid #262a34;
+      background: #111318;
+      padding: 11px 14px 12px;
       display: flex;
       flex-direction: column;
-      gap: 2px;
+      gap: 10px;
+    }
+    .mp-effort-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+    .effort-track {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
     }
     .effort-track input[type="range"] {
       width: 100%;
@@ -513,7 +632,7 @@
     .effort-ticks {
       display: flex;
       justify-content: space-between;
-      font-size: 10.5px;
+      font-size: 11px;
       color: var(--text-muted);
       padding: 0 2px;
     }
@@ -530,7 +649,7 @@
     .xhigh-toggle {
       display: inline-flex;
       align-items: center;
-      gap: 8px;
+      gap: 7px;
       cursor: pointer;
       user-select: none;
       font-size: 12px;
@@ -538,8 +657,8 @@
     }
     .xhigh-toggle input { display: none; }
     .switch-track {
-      width: 36px;
-      height: 20px;
+      width: 34px;
+      height: 19px;
       border-radius: 999px;
       background: var(--bg-input);
       border: 1px solid var(--border);
@@ -547,8 +666,8 @@
       transition: background 0.18s, border-color 0.18s;
     }
     .switch-thumb {
-      width: 14px;
-      height: 14px;
+      width: 13px;
+      height: 13px;
       border-radius: 50%;
       background: var(--text-muted);
       position: absolute;
@@ -561,7 +680,7 @@
       border-color: var(--warn);
     }
     .xhigh-toggle input:checked + .switch-track .switch-thumb {
-      transform: translateX(16px);
+      transform: translateX(15px);
       background: var(--warn);
     }
     .xhigh-toggle.active { color: var(--warn); font-weight: 600; }
@@ -890,32 +1009,43 @@
           <span class="chat-title" id="chatTitle">Antigravity para Home Assistant</span>
         </div>
         <div class="topbar-right">
-          <select id="modelSelect" class="model-select" title="Seleccionar modelo">
-            <option value="">Por defecto (agy)</option>
-          </select>
-          <span class="pill" id="wsBadge" title="Carpeta de trabajo">/config</span>
-          <button class="btn-icon" id="btnTopAuth" title="Login Google">🔑 Cuenta</button>
-        </div>
-      </header>
-
-      <div class="effort-bar" id="effortBar">
-        <div class="effort-slider-group">
-          <span class="effort-label">Effort:</span>
-          <div class="effort-track">
-            <input type="range" id="effortRange" min="0" max="2" step="1" value="2" />
-            <div class="effort-ticks">
-              <span data-tick="0">Low</span>
-              <span data-tick="1">Medium</span>
-              <span data-tick="2">High</span>
+          <div class="model-picker-wrap" id="modelPickerWrap">
+            <button type="button" class="model-trigger" id="modelTrigger" title="Cambiar modelo y esfuerzo">
+              <span class="mp-icon" id="mtIcon"></span>
+              <span id="mtName">Gemini Neon</span>
+              <span class="mt-effort" id="mtEffort">Alto</span>
+              <span class="mt-caret">⌄</span>
+            </button>
+            <div class="model-popover" id="modelPopover">
+              <div class="mp-header">
+                <span>Modelo</span>
+                <button type="button" class="mp-refresh" id="mpRefresh" title="Actualizar modelos desde agy">↻</button>
+              </div>
+              <div class="mp-list" id="mpList"></div>
+              <div class="mp-effort">
+                <div class="mp-effort-top">
+                  <span>Esfuerzo</span>
+                  <label class="xhigh-toggle" id="xhighToggleLabel" title="Activa xhigh y bloquea la recta en Alto">
+                    <input type="checkbox" id="xhighToggle" />
+                    <span class="switch-track"><span class="switch-thumb"></span></span>
+                    <span>xhigh</span>
+                  </label>
+                </div>
+                <div class="effort-track">
+                  <input type="range" id="effortRange" min="0" max="2" step="1" value="2" />
+                  <div class="effort-ticks">
+                    <span data-tick="0">Bajo</span>
+                    <span data-tick="1">Medio</span>
+                    <span data-tick="2">Alto</span>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
+          <span class="pill" id="wsBadge" title="Carpeta de trabajo">/config</span>
+          <button class="btn-icon" id="btnTopAuth" title="Login Google">🔑</button>
         </div>
-        <label class="xhigh-toggle" id="xhighToggleLabel" title="Activa esfuerzo extra (xhigh) y bloquea la recta en High">
-          <input type="checkbox" id="xhighToggle" />
-          <span class="switch-track"><span class="switch-thumb"></span></span>
-          <span>xhigh</span>
-        </label>
-      </div>
+      </header>
 
       <section class="messages" id="messages">
         <div class="empty-state" id="emptyState">
@@ -1121,6 +1251,58 @@
       el.innerHTML = `${active ? '<span class="pulse"></span>' : ""}<span>${escapeHtml(text)}</span>`;
     }
 
+    const EFFORT_LABELS = { low: "Bajo", medium: "Medio", high: "Alto", xhigh: "Extra" };
+
+    function providerIconSvg(provider) {
+      if (provider === "claude") {
+        return `<svg viewBox="0 0 24 24" width="16" height="16" fill="none"><path d="M12 2v20M2 12h20M4.93 4.93l14.14 14.14M19.07 4.93L4.93 19.07M8.1 2.8l7.8 18.4M15.9 2.8l-7.8 18.4" stroke="#d97757" stroke-width="1.8" stroke-linecap="round"/></svg>`;
+      }
+      if (provider === "orchestrator") {
+        return "";
+      }
+      return `<svg viewBox="0 0 24 24" width="16" height="16"><defs><linearGradient id="gemG" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#ea4335"/><stop offset="35%" stop-color="#fbbc05"/><stop offset="70%" stop-color="#34a853"/><stop offset="100%" stop-color="#4285f4"/></linearGradient></defs><path fill="url(#gemG)" d="M12 2C12.7 7.5 16.5 11.3 22 12c-5.5.7-9.3 4.5-10 10-.7-5.5-4.5-9.3-10-10 5.5-.7 9.3-4.5 10-10z"/></svg>`;
+    }
+
+    function getCurrentModelObj() {
+      const list = state.models || [];
+      return list.find((m) => m.id === state.model) || list[0] || { id: state.model, label: state.model || "Gemini Neon", provider: "gemini" };
+    }
+
+    function renderModelPicker() {
+      const cur = getCurrentModelObj();
+      const effText = EFFORT_LABELS[state.effort] || state.effort;
+      $("mtIcon").innerHTML = providerIconSvg(cur.provider);
+      $("mtName").textContent = cur.label || cur.id || "Modelo";
+      $("mtEffort").textContent = effText;
+
+      const listEl = $("mpList");
+      listEl.innerHTML = "";
+      for (const m of state.models || []) {
+        const isActive = m.id === state.model || (!state.model && m === cur);
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "mp-item" + (isActive ? " active" : "");
+        const badgeHtml = m.is_new ? `<span class="mp-badge">Nuevo</span>` : "";
+        const subText = m.provider === "orchestrator" ? "Gemini Neon Alto" : effText;
+        btn.innerHTML = `
+          <span class="mp-icon">${providerIconSvg(m.provider)}</span>
+          <span class="mp-name">
+            <span>${escapeHtml(m.label || m.id)}</span>
+            <span class="mp-sub">${escapeHtml(subText)}</span>
+            ${badgeHtml}
+          </span>
+          <span class="mp-right">${isActive ? "✓" : "›"}</span>
+        `;
+        btn.addEventListener("click", async () => {
+          state.model = m.id;
+          renderModelPicker();
+          await saveSetting({ model: m.id });
+          $("modelPopover").classList.remove("open");
+        });
+        listEl.appendChild(btn);
+      }
+    }
+
     function updateEffortUI(effort) {
       const val = (effort || "high").toLowerCase();
       state.effort = ["low", "medium", "high", "xhigh"].includes(val) ? val : "high";
@@ -1146,7 +1328,8 @@
           sp.classList.add(isXHigh ? "locked-active" : "active");
         }
       });
-      $("modelHint").textContent = `${state.model || "Modelo por defecto"} · Effort: ${state.effort} · Permisos: ${state.permissionMode}`;
+      renderModelPicker();
+      $("modelHint").textContent = `${getCurrentModelObj().label || "Modelo"} · Effort: ${EFFORT_LABELS[state.effort] || state.effort} · Permisos: ${state.permissionMode}`;
     }
 
     async function loadStatus() {
@@ -1172,44 +1355,23 @@
         auth.className = s.has_auth_files ? "pill ok" : "pill warn";
 
         $("wsBadge").textContent = s.workspace_dir || "/config";
-        state.model = s.model || "";
+        state.model = s.model || state.model || "";
         state.permissionMode = s.permission_mode || "default";
         updateEffortUI(s.effort || state.effort);
-        if ($("modelSelect").value !== state.model) {
-          ensureModelOption(state.model);
-          $("modelSelect").value = state.model;
-        }
       } catch (e) {
         setStatus("No se pudo conectar con el servidor del add-on.");
       }
-    }
-
-    function ensureModelOption(id) {
-      const sel = $("modelSelect");
-      if ([...sel.options].some((o) => o.value === id)) return;
-      const opt = document.createElement("option");
-      opt.value = id;
-      opt.textContent = id || "Por defecto (agy)";
-      sel.appendChild(opt);
     }
 
     async function loadModels(force = false) {
       try {
         const res = await fetch(`./api/models${force ? "?refresh=1" : ""}`);
         const data = await res.json();
-        const sel = $("modelSelect");
-        const models = data.models || [];
-        const current = data.current_model ?? state.model ?? "";
-        sel.innerHTML = "";
-        for (const m of models) {
-          const opt = document.createElement("option");
-          opt.value = m.id;
-          opt.textContent = m.label || m.id || "Por defecto (agy)";
-          sel.appendChild(opt);
+        state.models = data.models || [];
+        if (data.current_model !== undefined) state.model = data.current_model;
+        if (!state.model && state.models.length) {
+          state.model = state.models[0].id;
         }
-        ensureModelOption(current);
-        sel.value = current;
-        state.model = current;
         updateEffortUI(data.current_effort || state.effort);
       } catch {}
     }
@@ -1281,11 +1443,10 @@
         openAuthModal();
       } else if (item.cmd === "/model") {
         await loadModels(true);
-        $("modelSelect").focus();
-        appendMessageEl("assistant", "Usa la lista desplegable **Modelo** en la barra superior para cambiar de modelo (o recarga con `/model`).\n\nModelo actual: `" + (state.model || "por defecto (agy)") + "`");
+        $("modelPopover").classList.add("open");
       } else if (item.cmd === "/effort") {
+        $("modelPopover").classList.add("open");
         $("effortRange").focus();
-        appendMessageEl("assistant", `Ajusta el nivel de **Effort** con la recta numérica (\`Low\` / \`Medium\` / \`High\`) o activa el switch **\`xhigh\`** arriba.\n\nNivel actual: \`${state.effort}\``);
       } else if (item.cmd === "/permissions") {
         const next = state.permissionMode === "auto-approve" ? "default" : "auto-approve";
         await saveSetting({ permission_mode: next });
@@ -1735,11 +1896,18 @@
         sendMessage();
       }
     });
-    $("modelSelect").addEventListener("change", async (e) => {
-      const next = e.target.value;
-      await saveSetting({ model: next });
-      setStatus(`Modelo cambiado a: ${next || "Por defecto (agy)"}`);
-      setTimeout(() => setStatus(""), 2500);
+    $("modelTrigger").addEventListener("click", (e) => {
+      e.stopPropagation();
+      $("modelPopover").classList.toggle("open");
+    });
+    $("mpRefresh").addEventListener("click", async (e) => {
+      e.stopPropagation();
+      await loadModels(true);
+    });
+    document.addEventListener("click", (e) => {
+      if (!$("modelPickerWrap").contains(e.target)) {
+        $("modelPopover").classList.remove("open");
+      }
     });
     $("effortRange").addEventListener("input", async (e) => {
       if ($("xhighToggle").checked) return;

@@ -46,12 +46,13 @@ UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
 STATE_DIR.mkdir(parents=True, exist_ok=True)
 
 FALLBACK_MODELS = [
-    {"id": "", "label": "Por defecto (agy)", "supports_xhigh": True, "variants": {}},
-    {"id": "gemini-4-neon", "label": "Gemini 4 Neon", "supports_xhigh": True, "variants": {}},
-    {"id": "gemini-4-carbon", "label": "Gemini 4 Carbon", "supports_xhigh": False, "variants": {}},
-    {"id": "gemini-4-helium", "label": "Gemini 4 Helium", "supports_xhigh": False, "variants": {}},
-    {"id": "gemini-4-hydrogen", "label": "Gemini 4 Hydrogen", "supports_xhigh": False, "variants": {}},
-    {"id": "gemini-pro-orchestrator", "label": "Orchestrator", "supports_xhigh": False, "variants": {}},
+    {"id": "gemini-4-neon", "label": "Gemini Neon", "provider": "gemini", "is_new": True, "supports_xhigh": True, "variants": {}},
+    {"id": "gemini-4-carbon", "label": "Gemini Carbon", "provider": "gemini", "is_new": False, "supports_xhigh": False, "variants": {}},
+    {"id": "gemini-4-helium", "label": "Gemini Helium", "provider": "gemini", "is_new": True, "supports_xhigh": False, "variants": {}},
+    {"id": "gemini-4-hydrogen", "label": "Gemini Hydrogen", "provider": "gemini", "is_new": False, "supports_xhigh": False, "variants": {}},
+    {"id": "gemini-pro-orchestrator", "label": "Orchestrator", "provider": "orchestrator", "is_new": True, "supports_xhigh": False, "variants": {}},
+    {"id": "claude-opus-5-5", "label": "Claude Opus 5.5", "provider": "claude", "is_new": False, "supports_xhigh": False, "variants": {}},
+    {"id": "claude-sonnet-5-5", "label": "Claude Sonnet 5.5", "provider": "claude", "is_new": False, "supports_xhigh": False, "variants": {}},
 ]
 
 EFFORT_LEVELS = ("low", "medium", "high", "xhigh")
@@ -123,39 +124,96 @@ def _split_model_effort(mid: str, label: str) -> tuple[str, str, str | None]:
     return base_id, base_label, effort
 
 
-def parse_models_output(raw: str) -> list[dict[str, Any]]:
-    """Parse `agy models` output and deduplicate effort variants into single base models."""
-    groups: dict[str, dict[str, Any]] = {
-        "": {"id": "", "label": "Por defecto (agy)", "supports_xhigh": True, "variants": {}}
+def _canonical_provider(model_id: str, label: str) -> str:
+    low = (model_id + " " + label).lower()
+    if "claude" in low or "opus" in low or "sonnet" in low:
+        return "claude"
+    if "orchestrator" in low:
+        return "orchestrator"
+    return "gemini"
+
+
+def _pretty_model_label(base_id: str, label: str) -> str:
+    low_id = base_id.lower()
+    if label and label.lower() != low_id and not re.match(r"^[a-z0-9._:/-]+$", label):
+        return label
+    known = {
+        "gemini-4-neon": "Gemini Neon",
+        "gemini-neon": "Gemini Neon",
+        "gemini-4-carbon": "Gemini Carbon",
+        "gemini-carbon": "Gemini Carbon",
+        "gemini-4-helium": "Gemini Helium",
+        "gemini-helium": "Gemini Helium",
+        "gemini-4-hydrogen": "Gemini Hydrogen",
+        "gemini-hydrogen": "Gemini Hydrogen",
+        "gemini-pro-orchestrator": "Orchestrator",
+        "gemini-pro-orchestrator-neon": "Orchestrator (Neon)",
+        "gemini-pro-orchestrator-carbon": "Orchestrator (Carbon)",
+        "claude-opus-5-5": "Claude Opus 5.5",
+        "claude-sonnet-5-5": "Claude Sonnet 5.5",
     }
+    if low_id in known:
+        return known[low_id]
+    return re.sub(r"[-_]+", " ", base_id).title()
+
+
+def _parse_single_model_line(line: str) -> tuple[str, str] | None:
+    """Parse lines like:
+    - 'gemini-4-neon-high Gemini Neon (High)'
+    - 'gemini-4-neon-high   Gemini Neon'
+    - 'Gemini Neon (gemini-4-neon-high)'
+    - 'gemini-helium-medium'
+    """
+    m_paren = re.match(r"^(.+?)\s*\(([a-zA-Z0-9][a-zA-Z0-9._:/-]{2,})\)\s*$", line)
+    if m_paren:
+        return m_paren.group(2).strip(), m_paren.group(1).strip()
+
+    # Single or multi whitespace: "<model-id> <optional display name>"
+    m_ws = re.match(r"^([a-zA-Z0-9][a-zA-Z0-9._:/-]{2,})(?:\s+(.+))?$", line)
+    if m_ws:
+        mid = m_ws.group(1).strip().strip("`")
+        lbl = (m_ws.group(2) or "").strip()
+        # Reject header/noise words without hyphens/digits
+        if "-" not in mid and not any(ch.isdigit() for ch in mid):
+            return None
+        return mid, lbl or mid
+    return None
+
+
+def parse_models_output(raw: str) -> list[dict[str, Any]]:
+    """Parse `agy models` output and deduplicate effort variants into single clean models."""
+    groups: dict[str, dict[str, Any]] = {}
 
     def register(mid: str, label: str) -> None:
         base_id, base_label, effort = _split_model_effort(mid, label)
         if not base_id:
             return
+        # Collapse exact orchestrator neon suffix into display name
+        pretty = _pretty_model_label(base_id, base_label)
+        provider = _canonical_provider(base_id, pretty)
         entry = groups.setdefault(
             base_id,
             {
                 "id": base_id,
-                "label": base_label or base_id,
+                "label": pretty,
+                "provider": provider,
+                "is_new": any(k in base_id.lower() for k in ("neon", "helium", "orchestrator")),
                 "supports_xhigh": False,
                 "variants": {},
             },
         )
-        # Prefer cleaner label without extra raw ID
-        if base_label and (entry["label"] == base_id or len(base_label) < len(entry["label"])):
-            entry["label"] = base_label
+        if pretty and len(pretty) < len(entry["label"]):
+            entry["label"] = pretty
         if effort:
             entry["variants"][effort] = mid
             if effort == "xhigh":
                 entry["supports_xhigh"] = True
         else:
-            # Bare model ID supports --effort flag
             entry["supports_xhigh"] = "neon" in base_id.lower() or entry["supports_xhigh"]
 
     for raw_line in strip_ansi(raw).splitlines():
         line = raw_line.strip().lstrip("•*-→> ").strip()
-        if not line or line.lower().startswith(("available", "models", "usage", "note:", "---")):
+        if not line or line.lower().startswith(("available", "models", "usage", "note:", "---", "id ")):
             continue
         if line.startswith("{"):
             try:
@@ -167,20 +225,30 @@ def parse_models_output(raw: str) -> list[dict[str, Any]]:
                 continue
             except json.JSONDecodeError:
                 pass
-        # Match "Display Name (model-id)"
-        m = re.match(r"^(.+?)\s*\(([a-zA-Z0-9._:/-]+)\)", line)
-        if m:
-            register(m.group(2).strip(), m.group(1).strip())
-            continue
-        # Match whitespace/tab separated "model-id   Display Name" or single token
-        parts = re.split(r"\s{2,}|\t+", line, maxsplit=1)
-        first = parts[0].strip().strip("`")
-        if re.match(r"^[a-zA-Z0-9][a-zA-Z0-9._:/-]{2,}$", first):
-            label = parts[1].strip() if len(parts) > 1 and parts[1].strip() else first
-            register(first, label)
+        parsed = _parse_single_model_line(line)
+        if parsed:
+            register(parsed[0], parsed[1])
 
-    result = list(groups.values())
-    return result if len(result) > 1 else FALLBACK_MODELS
+    # Sort nicely to match Antigravity App order
+    order_rank = [
+        "neon",
+        "carbon",
+        "helium",
+        "hydrogen",
+        "orchestrator",
+        "claude-opus",
+        "claude-sonnet",
+    ]
+
+    def sort_key(item: dict[str, Any]) -> tuple[int, str]:
+        low = (item["id"] + " " + item["label"]).lower()
+        for idx, token in enumerate(order_rank):
+            if token in low and (token != "neon" or "orchestrator" not in low):
+                return (idx, item["label"])
+        return (len(order_rank), item["label"])
+
+    result = sorted(groups.values(), key=sort_key)
+    return result if result else FALLBACK_MODELS
 
 
 def resolve_model_and_effort(model_id: str, effort: str) -> tuple[str, str | None]:
@@ -221,7 +289,7 @@ def get_available_models(force: bool = False) -> list[dict[str, str]]:
             env=build_env(),
         )
         combined = "\n".join(filter(None, [res.stdout, res.stderr]))
-        logger.info("[agy models] rc=%s lines=%s", res.returncode, len(combined.splitlines()))
+        logger.info("[agy models] rc=%s raw=%s", res.returncode, combined.replace("\n", " | ")[:800])
         models = parse_models_output(combined)
         _models_cache["ts"] = now
         _models_cache["models"] = models
