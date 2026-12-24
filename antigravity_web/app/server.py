@@ -157,6 +157,9 @@ def _pretty_model_label(base_id: str, label: str) -> str:
     return re.sub(r"[-_]+", " ", base_id).title()
 
 
+EFFORT_WORDS = {"low", "medium", "high", "xhigh", "extra", "max", "fast", "thinking"}
+
+
 def _parse_single_model_line(line: str) -> tuple[str, str] | None:
     """Parse lines like:
     - 'gemini-4-neon-high Gemini Neon (High)'
@@ -164,19 +167,21 @@ def _parse_single_model_line(line: str) -> tuple[str, str] | None:
     - 'Gemini Neon (gemini-4-neon-high)'
     - 'gemini-helium-medium'
     """
-    m_paren = re.match(r"^(.+?)\s*\(([a-zA-Z0-9][a-zA-Z0-9._:/-]{2,})\)\s*$", line)
-    if m_paren:
-        return m_paren.group(2).strip(), m_paren.group(1).strip()
-
-    # Single or multi whitespace: "<model-id> <optional display name>"
+    # 1) Prefer "<model-id> <optional display name>" first so trailing "(High)" is NOT treated as an ID
     m_ws = re.match(r"^([a-zA-Z0-9][a-zA-Z0-9._:/-]{2,})(?:\s+(.+))?$", line)
     if m_ws:
         mid = m_ws.group(1).strip().strip("`")
         lbl = (m_ws.group(2) or "").strip()
-        # Reject header/noise words without hyphens/digits
-        if "-" not in mid and not any(ch.isdigit() for ch in mid):
-            return None
-        return mid, lbl or mid
+        if "-" in mid or any(ch.isdigit() for ch in mid):
+            return mid, lbl or mid
+
+    # 2) Fallback: "Display Name (model-id)" where parenthesized token is a real ID (not an effort tag)
+    m_paren = re.match(r"^(.+?)\s*\(([a-zA-Z0-9][a-zA-Z0-9._:/-]{2,})\)\s*$", line)
+    if m_paren:
+        cand_id = m_paren.group(2).strip()
+        if cand_id.lower() not in EFFORT_WORDS and ("-" in cand_id or any(ch.isdigit() for ch in cand_id)):
+            return cand_id, m_paren.group(1).strip()
+
     return None
 
 
