@@ -400,33 +400,61 @@ def extract_stream_event(obj: dict[str, Any]) -> list[tuple[str, Any]]:
     if isinstance(conv_id, str) and conv_id:
         events.append(("conversation_id", conv_id))
 
-    ev_type = str(obj.get("event") or obj.get("type") or "").lower()
+    ev_type = str(obj.get("type") or obj.get("event") if not isinstance(obj.get("event"), dict) else obj.get("type") or "").lower()
 
     # Error events
-    if ev_type in ("error", "failed") or "error" in obj and isinstance(obj.get("error"), str):
+    if ev_type in ("error", "failed") or (isinstance(obj.get("error"), str) and obj.get("error")):
         msg = obj.get("error") or obj.get("message") or json.dumps(obj, ensure_ascii=False)
         events.append(("error", str(msg)))
         return events
 
-    # Tool events
-    if "tool" in ev_type:
+    # Tool / step_update events
+    if "tool" in ev_type or ev_type == "step_update":
         tool_name = (
             obj.get("name")
             or obj.get("tool")
+            or obj.get("step_type")
             or (obj.get("tool_call", {}) if isinstance(obj.get("tool_call"), dict) else {}).get("name")
             or "herramienta"
         )
-        events.append(("status", f"Usando {tool_name}..."))
+        # Some step_update events carry assistant text too
+        step_text = obj.get("text") or obj.get("content")
+        if isinstance(step_text, str) and step_text and ev_type == "step_update":
+            events.append(("delta", step_text))
+        else:
+            events.append(("status", f"Usando {tool_name}..."))
         return events
 
     # Final result / turn complete
     if ev_type in ("result", "done", "complete"):
-        result_text = obj.get("result") or obj.get("response") or obj.get("text")
+        raw_res = obj.get("result")
+        result_text = None
+        if isinstance(raw_res, dict):
+            result_text = raw_res.get("output") or raw_res.get("response") or raw_res.get("text")
+        elif isinstance(raw_res, str):
+            result_text = raw_res
+        if not result_text:
+            result_text = obj.get("response") or obj.get("text") or obj.get("output")
         if isinstance(result_text, str) and result_text:
             events.append(("final_text", result_text))
+        elif str(obj.get("status", "")).upper() == "ERROR":
+            events.append(("error", json.dumps(obj, ensure_ascii=False)))
         return events
 
-    # Text delta / content block
+    # Nested stream_event shape: {"type": "stream_event", "event": {"delta": {"text": "..."}}}
+    if ev_type == "stream_event" and isinstance(obj.get("event"), dict):
+        inner = obj["event"]
+        inner_delta = inner.get("delta")
+        if isinstance(inner_delta, dict):
+            dtext = inner_delta.get("text") or inner_delta.get("content")
+            if isinstance(dtext, str) and dtext:
+                events.append(("delta", dtext))
+                return events
+        elif isinstance(inner_delta, str) and inner_delta:
+            events.append(("delta", inner_delta))
+            return events
+
+    # Flat delta string or dict
     delta = obj.get("delta")
     if isinstance(delta, str) and delta:
         events.append(("delta", delta))
@@ -435,6 +463,13 @@ def extract_stream_event(obj: dict[str, Any]) -> list[tuple[str, Any]]:
         dtext = delta.get("text") or delta.get("content")
         if isinstance(dtext, str) and dtext:
             events.append(("delta", dtext))
+            return events
+
+    # Native agy {"type": "message", "role": "assistant", "content": "...", "delta": true}
+    if ev_type == "message" and str(obj.get("role") or "").lower() in ("assistant", "model", ""):
+        content = obj.get("content")
+        if isinstance(content, str) and content:
+            events.append(("delta" if obj.get("delta") is True else "message_text", content))
             return events
 
     message = obj.get("message")
@@ -460,7 +495,7 @@ def extract_stream_event(obj: dict[str, Any]) -> list[tuple[str, Any]]:
         return events
 
     # Generic text fallback
-    text_val = obj.get("text") or obj.get("content")
+    text_val = obj.get("text") or obj.get("content") or obj.get("response")
     if isinstance(text_val, str) and text_val and ev_type not in ("user", "system", "init", "start"):
         events.append(("delta", text_val))
 
@@ -718,16 +753,17 @@ async def handle_chat_stream(request: web.Request) -> web.StreamResponse:
     await send_event("session", {"session_id": sid, "title": session["title"]})
     await send_event("status", {"text": "Ejecutando Antigravity..."})
 
-    cmd = [agy, "-p", full_prompt, "--output-format", "stream-json", "--add-dir", str(UPLOADS_DIR)]
+    cmd = [agy, "--output-format", "stream-json", "--add-dir", str(UPLOADS_DIR)]
     if session.get("agy_conversation_id"):
         cmd.extend(["--conversation", str(session["agy_conversation_id"])])
     if model_override:
         cmd.extend(["--model", model_override])
     if PERMISSION_MODE == "auto-approve":
         cmd.append("--dangerously-skip-permissions")
+    cmd.extend(["-p", full_prompt])
 
     cwd = WORKSPACE_DIR if Path(WORKSPACE_DIR).exists() else str(HOME_DIR)
-    logger.info("Running agy in %s for session %s", cwd, sid)
+    logger.info("Running agy in %s for session %s: %s", cwd, sid, " ".join(cmd[:-1]))
 
     proc = await asyncio.create_subprocess_exec(
         *cmd,
@@ -751,6 +787,7 @@ async def handle_chat_stream(request: web.Request) -> web.StreamResponse:
                 break
             decoded = strip_ansi(line.decode("utf-8", errors="replace")).strip()
             if decoded:
+                logger.info("[agy stderr] %s", decoded)
                 stderr_lines.append(decoded)
                 if len(stderr_lines) > 40:
                     stderr_lines.pop(0)
@@ -777,6 +814,7 @@ async def handle_chat_stream(request: web.Request) -> web.StreamResponse:
             if not isinstance(obj, dict):
                 continue
 
+            logger.info("[agy event] %s", raw[:400])
             for kind, val in extract_stream_event(obj):
                 if kind == "conversation_id":
                     store.set_agy_conversation_id(sid, val)
