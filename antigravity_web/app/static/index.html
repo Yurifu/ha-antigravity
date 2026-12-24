@@ -491,8 +491,8 @@
 
     .model-popover {
       position: absolute;
-      top: calc(100% + 8px);
-      right: 0;
+      bottom: calc(100% + 10px);
+      left: 0;
       width: 315px;
       background: #14161b;
       border: 1px solid #2a2e38;
@@ -1009,39 +1009,6 @@
           <span class="chat-title" id="chatTitle">Antigravity para Home Assistant</span>
         </div>
         <div class="topbar-right">
-          <div class="model-picker-wrap" id="modelPickerWrap">
-            <button type="button" class="model-trigger" id="modelTrigger" title="Cambiar modelo y esfuerzo">
-              <span class="mp-icon" id="mtIcon"></span>
-              <span id="mtName">Gemini Neon</span>
-              <span class="mt-effort" id="mtEffort">Alto</span>
-              <span class="mt-caret">⌄</span>
-            </button>
-            <div class="model-popover" id="modelPopover">
-              <div class="mp-header">
-                <span>Modelo</span>
-                <button type="button" class="mp-refresh" id="mpRefresh" title="Actualizar modelos desde agy">↻</button>
-              </div>
-              <div class="mp-list" id="mpList"></div>
-              <div class="mp-effort">
-                <div class="mp-effort-top">
-                  <span>Esfuerzo</span>
-                  <label class="xhigh-toggle" id="xhighToggleLabel" title="Activa xhigh y bloquea la recta en Alto">
-                    <input type="checkbox" id="xhighToggle" />
-                    <span class="switch-track"><span class="switch-thumb"></span></span>
-                    <span>xhigh</span>
-                  </label>
-                </div>
-                <div class="effort-track">
-                  <input type="range" id="effortRange" min="0" max="2" step="1" value="2" />
-                  <div class="effort-ticks">
-                    <span data-tick="0">Bajo</span>
-                    <span data-tick="1">Medio</span>
-                    <span data-tick="2">Alto</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
           <span class="pill" id="wsBadge" title="Carpeta de trabajo">/config</span>
           <button class="btn-icon" id="btnTopAuth" title="Login Google">🔑</button>
         </div>
@@ -1078,6 +1045,39 @@
             <div class="composer-row">
               <input type="file" id="fileInput" multiple hidden accept="image/*,.yaml,.yml,.json,.txt,.log,.py,.md,.sh" />
               <button class="btn-icon" id="btnAttach" title="Adjuntar imagen o archivo">📎</button>
+              <div class="model-picker-wrap" id="modelPickerWrap">
+                <button type="button" class="model-trigger" id="modelTrigger" title="Cambiar modelo y esfuerzo">
+                  <span class="mp-icon" id="mtIcon"></span>
+                  <span id="mtName">Gemini Neon</span>
+                  <span class="mt-effort" id="mtEffort">Alto</span>
+                  <span class="mt-caret">⌃</span>
+                </button>
+                <div class="model-popover" id="modelPopover">
+                  <div class="mp-header">
+                    <span>Modelo</span>
+                    <button type="button" class="mp-refresh" id="mpRefresh" title="Actualizar modelos desde agy">↻</button>
+                  </div>
+                  <div class="mp-list" id="mpList"></div>
+                  <div class="mp-effort">
+                    <div class="mp-effort-top">
+                      <span>Esfuerzo</span>
+                      <label class="xhigh-toggle" id="xhighToggleLabel" title="Activa xhigh y bloquea la recta en Alto">
+                        <input type="checkbox" id="xhighToggle" />
+                        <span class="switch-track"><span class="switch-thumb"></span></span>
+                        <span>xhigh</span>
+                      </label>
+                    </div>
+                    <div class="effort-track">
+                      <input type="range" id="effortRange" min="0" max="2" step="1" value="2" />
+                      <div class="effort-ticks">
+                        <span data-tick="0">Bajo</span>
+                        <span data-tick="1">Medio</span>
+                        <span data-tick="2">Alto</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
               <textarea id="prompt" rows="1" placeholder="Escribe un mensaje o / para comandos... (Shift+Enter nueva línea, Ctrl+V pega capturas)"></textarea>
               <button class="btn-send" id="btnSend">Enviar</button>
             </div>

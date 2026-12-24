@@ -1,5 +1,5 @@
 name: "Antigravity Web"
-version: "0.1.6"
+version: "0.1.7"
 slug: "antigravity_web"
 description: "Interfaz web liviana en la barra lateral de Home Assistant para Antigravity (agy CLI) con login oficial de Google, copiar/pegar y soporte de imágenes."
 url: "https://github.com/Yurifu/ha-antigravity"
