@@ -455,6 +455,62 @@
       50% { opacity: 1; transform: scale(1.15); }
     }
 
+    .model-select {
+      background: var(--bg-elev);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 5px 8px;
+      font-size: 12px;
+      max-width: 190px;
+      outline: none;
+      cursor: pointer;
+    }
+    .model-select:hover, .model-select:focus { border-color: var(--accent); }
+
+    /* Slash Command Popup */
+    .composer-inner { position: relative; max-width: 860px; margin: 0 auto; }
+    .slash-menu {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: calc(100% + 8px);
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+      max-height: 280px;
+      overflow-y: auto;
+      display: none;
+      z-index: 40;
+      padding: 6px;
+    }
+    .slash-menu.open { display: block; }
+    .slash-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 13px;
+    }
+    .slash-item:hover, .slash-item.active {
+      background: var(--accent-soft);
+    }
+    .slash-cmd {
+      font-family: var(--mono);
+      font-weight: 600;
+      color: var(--accent);
+      white-space: nowrap;
+    }
+    .slash-desc {
+      color: var(--text-muted);
+      font-size: 12px;
+      text-align: right;
+    }
+
     /* Composer */
     .composer-wrap {
       padding: 8px 18px 16px;
@@ -736,6 +792,9 @@
           <span class="chat-title" id="chatTitle">Antigravity para Home Assistant</span>
         </div>
         <div class="topbar-right">
+          <select id="modelSelect" class="model-select" title="Seleccionar modelo">
+            <option value="">Por defecto (agy)</option>
+          </select>
           <span class="pill" id="wsBadge" title="Carpeta de trabajo">/config</span>
           <button class="btn-icon" id="btnTopAuth" title="Login Google">🔑 Cuenta</button>
         </div>
@@ -765,17 +824,20 @@
       <div class="status-line" id="statusLine"></div>
 
       <div class="composer-wrap">
-        <div class="composer">
-          <div class="pending-atts" id="pendingAtts"></div>
-          <div class="composer-row">
-            <input type="file" id="fileInput" multiple hidden accept="image/*,.yaml,.yml,.json,.txt,.log,.py,.md,.sh" />
-            <button class="btn-icon" id="btnAttach" title="Adjuntar imagen o archivo">📎</button>
-            <textarea id="prompt" rows="1" placeholder="Escribe un mensaje... (Enter envía, Shift+Enter nueva línea, Ctrl+V pega capturas)"></textarea>
-            <button class="btn-send" id="btnSend">Enviar</button>
+        <div class="composer-inner">
+          <div class="slash-menu" id="slashMenu"></div>
+          <div class="composer">
+            <div class="pending-atts" id="pendingAtts"></div>
+            <div class="composer-row">
+              <input type="file" id="fileInput" multiple hidden accept="image/*,.yaml,.yml,.json,.txt,.log,.py,.md,.sh" />
+              <button class="btn-icon" id="btnAttach" title="Adjuntar imagen o archivo">📎</button>
+              <textarea id="prompt" rows="1" placeholder="Escribe un mensaje o / para comandos... (Shift+Enter nueva línea, Ctrl+V pega capturas)"></textarea>
+              <button class="btn-send" id="btnSend">Enviar</button>
+            </div>
           </div>
         </div>
         <div class="composer-hint">
-          <span>Enter: enviar · Shift+Enter: salto de línea · Ctrl+V: pegar foto</span>
+          <span>Enter: enviar · / : comandos · Shift+Enter: salto de línea · Ctrl+V: pegar foto</span>
           <span id="modelHint"></span>
         </div>
       </div>
@@ -833,7 +895,24 @@
       streaming: false,
       authPoll: null,
       detectedUrl: null,
+      model: "",
+      permissionMode: "default",
+      slashOpen: false,
+      slashIndex: 0,
+      slashFiltered: [],
     };
+
+    const SLASH_COMMANDS = [
+      { cmd: "/model", desc: "Cambiar el modelo activo", local: true },
+      { cmd: "/permissions", desc: "Alternar permisos (default / auto-approve)", local: true },
+      { cmd: "/new", desc: "Iniciar nueva conversación", local: true },
+      { cmd: "/clear", desc: "Limpiar vista de mensajes", local: true },
+      { cmd: "/status", desc: "Ver estado de agy, modelo y HA API", local: true },
+      { cmd: "/auth", desc: "Abrir login oficial de Google", local: true },
+      { cmd: "/usage", desc: "Consultar cuota de uso de tu plan", local: false },
+      { cmd: "/credits", desc: "Consultar créditos Google AI", local: false },
+      { cmd: "/help", desc: "Mostrar lista de comandos", local: true },
+    ];
 
     const $ = (id) => document.getElementById(id);
 
@@ -944,9 +1023,130 @@
         auth.className = s.has_auth_files ? "pill ok" : "pill warn";
 
         $("wsBadge").textContent = s.workspace_dir || "/config";
-        $("modelHint").textContent = s.model ? `Modelo: ${s.model}` : "Modelo por defecto de agy";
+        state.model = s.model || "";
+        state.permissionMode = s.permission_mode || "default";
+        $("modelHint").textContent = `${state.model || "Modelo por defecto"} · Permisos: ${state.permissionMode}`;
+        if ($("modelSelect").value !== state.model) {
+          ensureModelOption(state.model);
+          $("modelSelect").value = state.model;
+        }
       } catch (e) {
         setStatus("No se pudo conectar con el servidor del add-on.");
+      }
+    }
+
+    function ensureModelOption(id) {
+      const sel = $("modelSelect");
+      if ([...sel.options].some((o) => o.value === id)) return;
+      const opt = document.createElement("option");
+      opt.value = id;
+      opt.textContent = id || "Por defecto (agy)";
+      sel.appendChild(opt);
+    }
+
+    async function loadModels(force = false) {
+      try {
+        const res = await fetch(`./api/models${force ? "?refresh=1" : ""}`);
+        const data = await res.json();
+        const sel = $("modelSelect");
+        const models = data.models || [];
+        const current = data.current_model ?? state.model ?? "";
+        sel.innerHTML = "";
+        for (const m of models) {
+          const opt = document.createElement("option");
+          opt.value = m.id;
+          opt.textContent = m.label || m.id || "Por defecto (agy)";
+          sel.appendChild(opt);
+        }
+        ensureModelOption(current);
+        sel.value = current;
+        state.model = current;
+        $("modelHint").textContent = `${state.model || "Modelo por defecto"} · Permisos: ${state.permissionMode}`;
+      } catch {}
+    }
+
+    async function saveSetting(patch) {
+      const res = await fetch("./api/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      });
+      if (res.ok) {
+        const updated = await res.json();
+        state.model = updated.model || "";
+        state.permissionMode = updated.permission_mode || "default";
+        $("modelHint").textContent = `${state.model || "Modelo por defecto"} · Permisos: ${state.permissionMode}`;
+      }
+    }
+
+    function updateSlashMenu() {
+      const val = $("prompt").value;
+      const menu = $("slashMenu");
+      if (!val.startsWith("/") || val.includes("\n")) {
+        state.slashOpen = false;
+        menu.classList.remove("open");
+        return;
+      }
+      const query = val.split(/\s+/)[0].toLowerCase();
+      state.slashFiltered = SLASH_COMMANDS.filter((c) => c.cmd.startsWith(query));
+      if (!state.slashFiltered.length) {
+        state.slashOpen = false;
+        menu.classList.remove("open");
+        return;
+      }
+      state.slashIndex = Math.min(state.slashIndex, state.slashFiltered.length - 1);
+      menu.innerHTML = "";
+      state.slashFiltered.forEach((item, idx) => {
+        const row = document.createElement("div");
+        row.className = "slash-item" + (idx === state.slashIndex ? " active" : "");
+        row.innerHTML = `<span class="slash-cmd">${escapeHtml(item.cmd)}</span><span class="slash-desc">${escapeHtml(item.desc)}</span>`;
+        row.addEventListener("mousedown", (ev) => {
+          ev.preventDefault();
+          applySlashCommand(item);
+        });
+        menu.appendChild(row);
+      });
+      state.slashOpen = true;
+      menu.classList.add("open");
+    }
+
+    function closeSlashMenu() {
+      state.slashOpen = false;
+      $("slashMenu").classList.remove("open");
+    }
+
+    async function applySlashCommand(item) {
+      closeSlashMenu();
+      const promptEl = $("prompt");
+      if (!item.local) {
+        promptEl.value = item.cmd;
+        autoResize();
+        await sendMessage();
+        return;
+      }
+      promptEl.value = "";
+      autoResize();
+      if (item.cmd === "/new" || item.cmd === "/clear") {
+        await newSession();
+      } else if (item.cmd === "/auth") {
+        openAuthModal();
+      } else if (item.cmd === "/model") {
+        await loadModels(true);
+        $("modelSelect").focus();
+        appendMessageEl("assistant", "Usa la lista desplegable **Modelo** en la barra superior para cambiar de modelo (o recarga con `/model`).\n\nModelo actual: `" + (state.model || "por defecto (agy)") + "`");
+      } else if (item.cmd === "/permissions") {
+        const next = state.permissionMode === "auto-approve" ? "default" : "auto-approve";
+        await saveSetting({ permission_mode: next });
+        appendMessageEl("assistant", `Modo de permisos cambiado a: **\`${next}\`**`);
+      } else if (item.cmd === "/status") {
+        await loadStatus();
+        appendMessageEl(
+          "assistant",
+          `**Estado actual**\n- Modelo: \`${state.model || "por defecto (agy)"}\`\n- Permisos: \`${state.permissionMode}\`\n- Workspace: \`${$("wsBadge").textContent}\`\n- agy CLI: \`${$("agyBadge").textContent}\`\n- HA API: \`${$("haBadge").textContent}\`\n- Cuenta Google: \`${$("authBadge").textContent}\``
+        );
+      } else if (item.cmd === "/help") {
+        const list = SLASH_COMMANDS.map((c) => `- \`${c.cmd}\` — ${c.desc}`).join("\n");
+        appendMessageEl("assistant", `### Comandos disponibles\n${list}`);
       }
     }
 
@@ -1168,6 +1368,15 @@
       const atts = [...state.attachments];
       if (!text && !atts.length) return;
 
+      // Intercept local slash commands typed directly
+      if (text.startsWith("/") && !atts.length) {
+        const matched = SLASH_COMMANDS.find((c) => c.cmd === text.toLowerCase() && c.local);
+        if (matched) {
+          await applySlashCommand(matched);
+          return;
+        }
+      }
+
       promptEl.value = "";
       autoResize();
       state.attachments = [];
@@ -1188,6 +1397,7 @@
             session_id: state.sessionId,
             message: text,
             attachments: atts,
+            model: state.model,
           }),
         });
 
@@ -1337,12 +1547,46 @@
       e.target.value = "";
     });
 
-    $("prompt").addEventListener("input", autoResize);
+    $("prompt").addEventListener("input", () => {
+      autoResize();
+      state.slashIndex = 0;
+      updateSlashMenu();
+    });
     $("prompt").addEventListener("keydown", (e) => {
+      if (state.slashOpen) {
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          state.slashIndex = (state.slashIndex + 1) % state.slashFiltered.length;
+          updateSlashMenu();
+          return;
+        }
+        if (e.key === "ArrowUp") {
+          e.preventDefault();
+          state.slashIndex = (state.slashIndex - 1 + state.slashFiltered.length) % state.slashFiltered.length;
+          updateSlashMenu();
+          return;
+        }
+        if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
+          e.preventDefault();
+          applySlashCommand(state.slashFiltered[state.slashIndex]);
+          return;
+        }
+        if (e.key === "Escape") {
+          e.preventDefault();
+          closeSlashMenu();
+          return;
+        }
+      }
       if (e.key === "Enter" && !e.shiftKey) {
         e.preventDefault();
         sendMessage();
       }
+    });
+    $("modelSelect").addEventListener("change", async (e) => {
+      const next = e.target.value;
+      await saveSetting({ model: next });
+      setStatus(`Modelo cambiado a: ${next || "Por defecto (agy)"}`);
+      setTimeout(() => setStatus(""), 2500);
     });
     $("prompt").addEventListener("paste", (e) => {
       const items = e.clipboardData?.items || [];
@@ -1437,6 +1681,7 @@
 
     // Init
     loadStatus();
+    loadModels();
     loadSessions();
   </script>
 </body>

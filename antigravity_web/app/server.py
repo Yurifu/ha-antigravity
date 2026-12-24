@@ -39,10 +39,123 @@ SUPERVISOR_TOKEN = os.environ.get("SUPERVISOR_TOKEN", "")
 UPLOADS_DIR = HOME_DIR / "uploads"
 STATE_DIR = HOME_DIR / "state"
 SESSIONS_FILE = STATE_DIR / "sessions.json"
+UI_SETTINGS_FILE = STATE_DIR / "ui_settings.json"
 STATIC_DIR = Path(__file__).parent / "static"
 
 UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
 STATE_DIR.mkdir(parents=True, exist_ok=True)
+
+FALLBACK_MODELS = [
+    {"id": "", "label": "Por defecto (agy)"},
+    {"id": "gemini-4-neon", "label": "Gemini 4 Neon"},
+    {"id": "gemini-4-carbon", "label": "Gemini 4 Carbon"},
+    {"id": "gemini-4-helium", "label": "Gemini 4 Helium"},
+    {"id": "gemini-4-hydrogen", "label": "Gemini 4 Hydrogen"},
+    {"id": "gemini-pro-orchestrator", "label": "Orchestrator"},
+]
+
+_models_cache: dict[str, Any] = {"ts": 0.0, "models": FALLBACK_MODELS}
+
+
+def load_ui_settings() -> dict[str, Any]:
+    defaults = {
+        "model": DEFAULT_MODEL,
+        "permission_mode": PERMISSION_MODE,
+    }
+    if UI_SETTINGS_FILE.exists():
+        try:
+            loaded = json.loads(UI_SETTINGS_FILE.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                defaults.update(
+                    {
+                        k: v
+                        for k, v in loaded.items()
+                        if k in ("model", "permission_mode") and isinstance(v, str)
+                    }
+                )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Failed to load ui_settings.json: %s", exc)
+    return defaults
+
+
+def save_ui_settings(updates: dict[str, Any]) -> dict[str, Any]:
+    current = load_ui_settings()
+    if "model" in updates and isinstance(updates["model"], str):
+        current["model"] = updates["model"].strip()
+    if "permission_mode" in updates and updates["permission_mode"] in (
+        "default",
+        "accept-edits",
+        "auto-approve",
+    ):
+        current["permission_mode"] = updates["permission_mode"]
+    UI_SETTINGS_FILE.write_text(
+        json.dumps(current, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    return current
+
+
+def parse_models_output(raw: str) -> list[dict[str, str]]:
+    """Parse `agy models` output into [{id, label}] with safe fallback."""
+    found: list[dict[str, str]] = [{"id": "", "label": "Por defecto (agy)"}]
+    seen = {""}
+    for raw_line in strip_ansi(raw).splitlines():
+        line = raw_line.strip().lstrip("•*-→> ").strip()
+        if not line or line.lower().startswith(("available", "models", "usage", "note:", "---")):
+            continue
+        # Try JSON array/object if agy outputs structured text
+        if line.startswith("{"):
+            try:
+                item = json.loads(line)
+                mid = str(item.get("id") or item.get("name") or "").strip()
+                label = str(item.get("label") or item.get("display_name") or mid).strip()
+                if mid and mid not in seen:
+                    seen.add(mid)
+                    found.append({"id": mid, "label": label})
+                continue
+            except json.JSONDecodeError:
+                pass
+        # Match whitespace/tab separated "model-id   Display Name" or single token
+        parts = re.split(r"\s{2,}|\t+", line, maxsplit=1)
+        first = parts[0].strip().strip("`")
+        if re.match(r"^[a-zA-Z0-9][a-zA-Z0-9._:/-]{2,}$", first) and first not in seen:
+            label = parts[1].strip() if len(parts) > 1 and parts[1].strip() else first
+            seen.add(first)
+            found.append({"id": first, "label": label})
+            continue
+        # Match "Display Name (model-id)"
+        m = re.match(r"^(.+?)\s*\(([a-zA-Z0-9._:/-]+)\)", line)
+        if m:
+            label, mid = m.group(1).strip(), m.group(2).strip()
+            if mid and mid not in seen:
+                seen.add(mid)
+                found.append({"id": mid, "label": f"{label} ({mid})"})
+    return found if len(found) > 1 else FALLBACK_MODELS
+
+
+def get_available_models(force: bool = False) -> list[dict[str, str]]:
+    now = time.time()
+    if not force and now - _models_cache["ts"] < 60 and _models_cache["models"]:
+        return _models_cache["models"]
+    agy = find_agy_bin()
+    if not agy:
+        return FALLBACK_MODELS
+    try:
+        res = subprocess.run(
+            [agy, "models"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            env=build_env(),
+        )
+        combined = "\n".join(filter(None, [res.stdout, res.stderr]))
+        logger.info("[agy models] rc=%s lines=%s", res.returncode, len(combined.splitlines()))
+        models = parse_models_output(combined)
+        _models_cache["ts"] = now
+        _models_cache["models"] = models
+        return models
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Could not fetch models from agy: %s", exc)
+        return FALLBACK_MODELS
 
 logging.basicConfig(
     level=getattr(logging, LOG_LEVEL, logging.INFO),
@@ -514,6 +627,7 @@ async def handle_index(_request: web.Request) -> web.Response:
 
 async def handle_status(_request: web.Request) -> web.Response:
     agy_bin = find_agy_bin()
+    ui = load_ui_settings()
     return web.json_response(
         {
             "agy_installed": bool(agy_bin),
@@ -521,14 +635,32 @@ async def handle_status(_request: web.Request) -> web.Response:
             "agy_version": get_agy_version() if agy_bin else None,
             "workspace_dir": WORKSPACE_DIR,
             "workspace_exists": Path(WORKSPACE_DIR).exists(),
-            "model": DEFAULT_MODEL,
-            "permission_mode": PERMISSION_MODE,
+            "model": ui["model"],
+            "permission_mode": ui["permission_mode"],
             "max_upload_mb": MAX_UPLOAD_MB,
             "ha_api_available": bool(SUPERVISOR_TOKEN),
             "has_auth_files": has_auth_files(),
             "auth_running": auth_manager.running,
         }
     )
+
+
+async def handle_models(request: web.Request) -> web.Response:
+    force = request.query.get("refresh") == "1"
+    loop = asyncio.get_running_loop()
+    models = await loop.run_in_executor(None, get_available_models, force)
+    ui = load_ui_settings()
+    return web.json_response({"models": models, "current_model": ui["model"]})
+
+
+async def handle_get_settings(_request: web.Request) -> web.Response:
+    return web.json_response(load_ui_settings())
+
+
+async def handle_set_settings(request: web.Request) -> web.Response:
+    body = await request.json()
+    updated = save_ui_settings(body if isinstance(body, dict) else {})
+    return web.json_response(updated)
 
 
 async def handle_auth_status(_request: web.Request) -> web.Response:
@@ -693,7 +825,9 @@ async def handle_chat_stream(request: web.Request) -> web.StreamResponse:
     sid = str(body.get("session_id") or "").strip()
     user_text = str(body.get("message") or "").strip()
     attachments = body.get("attachments") or []
-    model_override = str(body.get("model") or DEFAULT_MODEL).strip()
+    ui = load_ui_settings()
+    model_override = str(body.get("model") if "model" in body else ui["model"]).strip()
+    active_perm_mode = ui["permission_mode"]
 
     if not user_text and not attachments:
         return web.json_response({"error": "El mensaje está vacío."}, status=400)
@@ -758,7 +892,7 @@ async def handle_chat_stream(request: web.Request) -> web.StreamResponse:
         cmd.extend(["--conversation", str(session["agy_conversation_id"])])
     if model_override:
         cmd.extend(["--model", model_override])
-    if PERMISSION_MODE == "auto-approve":
+    if active_perm_mode == "auto-approve":
         cmd.append("--dangerously-skip-permissions")
     cmd.extend(["-p", full_prompt])
 
@@ -877,6 +1011,9 @@ def create_app() -> web.Application:
     app = web.Application(client_max_size=max(MAX_UPLOAD_MB, 10) * 1024 * 1024 + 1024 * 1024)
     app.router.add_get("/", handle_index)
     app.router.add_get("/api/status", handle_status)
+    app.router.add_get("/api/models", handle_models)
+    app.router.add_get("/api/settings", handle_get_settings)
+    app.router.add_post("/api/settings", handle_set_settings)
     app.router.add_get("/api/auth/status", handle_auth_status)
     app.router.add_post("/api/auth/start", handle_auth_start)
     app.router.add_post("/api/auth/input", handle_auth_input)
