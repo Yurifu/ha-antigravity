@@ -1,0 +1,1426 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Antigravity — Home Assistant</title>
+  <style>
+    :root {
+      --bg: #111318;
+      --bg-elev: #1a1d24;
+      --bg-panel: #161920;
+      --bg-input: #20242d;
+      --border: #2a2f3a;
+      --text: #e6e9f0;
+      --text-muted: #949ba8;
+      --accent: #03a9f4;
+      --accent-hover: #29b6f6;
+      --accent-soft: rgba(3, 169, 244, 0.14);
+      --ok: #2ecc71;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+      --user-bubble: #1e3a52;
+      --radius: 12px;
+      --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font);
+      font-size: 14px;
+      line-height: 1.5;
+      overflow: hidden;
+    }
+
+    .app {
+      display: flex;
+      height: 100vh;
+      width: 100vw;
+    }
+
+    /* Sidebar */
+    .sidebar {
+      width: 268px;
+      min-width: 268px;
+      background: var(--bg-panel);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      transition: transform 0.2s ease;
+      z-index: 20;
+    }
+
+    .sidebar-header {
+      padding: 14px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      font-weight: 600;
+      font-size: 15px;
+      letter-spacing: -0.01em;
+    }
+
+    .brand-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 10px var(--accent);
+    }
+
+    .btn-new {
+      margin: 12px;
+      padding: 9px 12px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--bg-elev);
+      color: var(--text);
+      font-weight: 500;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .btn-new:hover {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+    }
+
+    .sessions {
+      flex: 1;
+      overflow-y: auto;
+      padding: 4px 10px 10px;
+    }
+
+    .session-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+      color: var(--text-muted);
+      margin-bottom: 2px;
+      transition: background 0.12s, color 0.12s;
+    }
+    .session-item:hover {
+      background: var(--bg-elev);
+      color: var(--text);
+    }
+    .session-item.active {
+      background: var(--accent-soft);
+      color: var(--text);
+      border: 1px solid rgba(3, 169, 244, 0.25);
+    }
+    .session-title {
+      flex: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 13px;
+    }
+    .session-del {
+      opacity: 0;
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      cursor: pointer;
+      padding: 2px 5px;
+      border-radius: 5px;
+      font-size: 14px;
+    }
+    .session-item:hover .session-del { opacity: 1; }
+    .session-del:hover { color: var(--danger); background: rgba(239, 68, 68, 0.12); }
+
+    .sidebar-footer {
+      border-top: 1px solid var(--border);
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .meta-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 500;
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+    }
+    .pill.ok { color: var(--ok); border-color: rgba(46, 204, 113, 0.35); background: rgba(46, 204, 113, 0.08); }
+    .pill.warn { color: var(--warn); border-color: rgba(245, 158, 11, 0.35); background: rgba(245, 158, 11, 0.08); }
+    .pill.err { color: var(--danger); border-color: rgba(239, 68, 68, 0.35); background: rgba(239, 68, 68, 0.08); }
+
+    .btn-auth {
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--accent);
+      background: var(--accent-soft);
+      color: var(--text);
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    .btn-auth:hover { background: rgba(3, 169, 244, 0.25); }
+
+    /* Main chat area */
+    .main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      position: relative;
+    }
+
+    .topbar {
+      height: 52px;
+      padding: 0 16px;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg-panel);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .btn-icon {
+      border: 1px solid var(--border);
+      background: var(--bg-elev);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 6px 9px;
+      cursor: pointer;
+      font-size: 14px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+    }
+    .btn-icon:hover { border-color: var(--accent); }
+
+    .mobile-menu { display: none; }
+
+    .chat-title {
+      font-weight: 600;
+      font-size: 14px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 20px 18px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .empty-state {
+      margin: auto;
+      max-width: 520px;
+      text-align: center;
+      padding: 24px;
+      color: var(--text-muted);
+    }
+    .empty-state h2 {
+      color: var(--text);
+      margin: 0 0 8px;
+      font-size: 20px;
+      font-weight: 600;
+    }
+    .empty-state p { margin: 0 0 18px; }
+    .quick-tips {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 10px;
+      text-align: left;
+    }
+    .tip-card {
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 12px;
+    }
+    .tip-card strong { color: var(--text); display: block; margin-bottom: 3px; }
+
+    .msg {
+      max-width: 860px;
+      width: 100%;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .msg.user { align-items: flex-end; }
+    .msg.assistant { align-items: flex-start; }
+
+    .bubble {
+      padding: 11px 15px;
+      border-radius: 14px;
+      max-width: 90%;
+      word-wrap: break-word;
+      overflow-wrap: anywhere;
+      user-select: text;
+    }
+
+    .msg.user .bubble {
+      background: var(--user-bubble);
+      border: 1px solid rgba(3, 169, 244, 0.25);
+      border-bottom-right-radius: 4px;
+    }
+
+    .msg.assistant .bubble {
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      border-bottom-left-radius: 4px;
+      width: fit-content;
+      max-width: 100%;
+    }
+
+    .msg.error .bubble {
+      background: rgba(239, 68, 68, 0.1);
+      border-color: rgba(239, 68, 68, 0.4);
+      color: #fca5a5;
+    }
+
+    .bubble p { margin: 0 0 8px; }
+    .bubble p:last-child { margin-bottom: 0; }
+    .bubble ul, .bubble ol { margin: 6px 0; padding-left: 20px; }
+    .bubble h1, .bubble h2, .bubble h3 { margin: 10px 0 6px; line-height: 1.3; }
+    .bubble h1 { font-size: 18px; }
+    .bubble h2 { font-size: 16px; }
+    .bubble h3 { font-size: 14px; }
+    .bubble a { color: var(--accent); }
+    .bubble code {
+      font-family: var(--mono);
+      font-size: 12.5px;
+      background: rgba(0, 0, 0, 0.35);
+      padding: 1px 5px;
+      border-radius: 5px;
+    }
+
+    .code-wrap {
+      position: relative;
+      margin: 8px 0;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: #0d1016;
+      overflow: hidden;
+    }
+    .code-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 5px 10px;
+      font-size: 11px;
+      color: var(--text-muted);
+      background: #141821;
+      border-bottom: 1px solid var(--border);
+    }
+    .code-copy {
+      border: none;
+      background: transparent;
+      color: var(--accent);
+      cursor: pointer;
+      font-size: 11px;
+      padding: 2px 6px;
+      border-radius: 4px;
+    }
+    .code-copy:hover { background: var(--accent-soft); }
+    .code-wrap pre {
+      margin: 0;
+      padding: 10px 12px;
+      overflow-x: auto;
+      font-family: var(--mono);
+      font-size: 12.5px;
+      line-height: 1.45;
+    }
+    .code-wrap pre code { background: none; padding: 0; }
+
+    .msg-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+    .btn-mini {
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      cursor: pointer;
+      font-size: 11px;
+      padding: 2px 6px;
+      border-radius: 5px;
+    }
+    .btn-mini:hover { color: var(--text); background: var(--bg-elev); }
+
+    .att-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+    .att-thumb {
+      max-width: 180px;
+      max-height: 140px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      cursor: pointer;
+      object-fit: cover;
+    }
+    .att-file {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 8px;
+      background: rgba(0, 0, 0, 0.25);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--text);
+      text-decoration: none;
+    }
+
+    /* Status bar */
+    .status-line {
+      max-width: 860px;
+      width: 100%;
+      margin: 0 auto 4px;
+      padding: 0 18px;
+      font-size: 12px;
+      color: var(--accent);
+      min-height: 20px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .pulse {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--accent);
+      animation: pulse 1.2s infinite ease-in-out;
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 0.35; transform: scale(0.85); }
+      50% { opacity: 1; transform: scale(1.15); }
+    }
+
+    /* Composer */
+    .composer-wrap {
+      padding: 8px 18px 16px;
+      background: linear-gradient(transparent, var(--bg) 25%);
+    }
+
+    .composer {
+      max-width: 860px;
+      margin: 0 auto;
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      transition: border-color 0.15s;
+    }
+    .composer:focus-within { border-color: var(--accent); }
+
+    .pending-atts {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .pending-item {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 4px;
+      font-size: 11px;
+    }
+    .pending-item img {
+      width: 52px;
+      height: 52px;
+      object-fit: cover;
+      border-radius: 6px;
+    }
+    .pending-remove {
+      position: absolute;
+      top: -6px;
+      right: -6px;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      border: none;
+      background: var(--danger);
+      color: #fff;
+      font-size: 11px;
+      line-height: 1;
+      cursor: pointer;
+    }
+
+    .composer-row {
+      display: flex;
+      align-items: flex-end;
+      gap: 8px;
+    }
+
+    textarea#prompt {
+      flex: 1;
+      background: transparent;
+      border: none;
+      color: var(--text);
+      font-family: var(--font);
+      font-size: 14px;
+      line-height: 1.45;
+      resize: none;
+      max-height: 200px;
+      min-height: 24px;
+      outline: none;
+      padding: 4px 2px;
+    }
+
+    .btn-send {
+      border: none;
+      background: var(--accent);
+      color: #06131c;
+      font-weight: 600;
+      padding: 8px 14px;
+      border-radius: 9px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.15s;
+    }
+    .btn-send:hover { background: var(--accent-hover); }
+    .btn-send.stop { background: var(--danger); color: #fff; }
+    .btn-send:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .composer-hint {
+      max-width: 860px;
+      margin: 5px auto 0;
+      font-size: 11px;
+      color: var(--text-muted);
+      display: flex;
+      justify-content: space-between;
+      padding: 0 4px;
+    }
+
+    /* Drag overlay */
+    .drop-overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(3, 169, 244, 0.12);
+      border: 2px dashed var(--accent);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      font-size: 18px;
+      font-weight: 600;
+      color: var(--text);
+      z-index: 30;
+      pointer-events: none;
+    }
+    .drop-overlay.visible { display: flex; }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.65);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 50;
+    }
+    .modal-backdrop.open { display: flex; }
+
+    .modal {
+      width: 100%;
+      max-width: 620px;
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      max-height: 90vh;
+      overflow-y: auto;
+    }
+    .modal-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .modal-head h3 { margin: 0; font-size: 16px; }
+    .modal-steps {
+      font-size: 13px;
+      color: var(--text-muted);
+      margin: 0;
+      padding-left: 18px;
+    }
+    .auth-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .auth-url-box {
+      background: var(--accent-soft);
+      border: 1px solid rgba(3, 169, 244, 0.4);
+      border-radius: 10px;
+      padding: 10px 12px;
+      display: none;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .auth-url-box.visible { display: flex; }
+    .auth-url-box a.btn-open-url {
+      display: inline-block;
+      text-align: center;
+      text-decoration: none;
+      background: var(--accent);
+      color: #06131c;
+      font-weight: 600;
+      padding: 8px 12px;
+      border-radius: 8px;
+    }
+    .auth-input-row {
+      display: flex;
+      gap: 8px;
+    }
+    .auth-input-row input {
+      flex: 1;
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      color: var(--text);
+      outline: none;
+    }
+    .auth-input-row input:focus { border-color: var(--accent); }
+    pre.auth-log {
+      margin: 0;
+      background: #0d1016;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 10px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      max-height: 200px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      color: #cbd5e1;
+    }
+
+    /* Image Lightbox */
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.85);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 60;
+      cursor: zoom-out;
+      padding: 20px;
+    }
+    .lightbox.open { display: flex; }
+    .lightbox img { max-width: 95vw; max-height: 92vh; border-radius: 10px; }
+
+    @media (max-width: 820px) {
+      .sidebar {
+        position: fixed;
+        top: 0;
+        left: 0;
+        bottom: 0;
+        transform: translateX(-100%);
+      }
+      .sidebar.open { transform: translateX(0); box-shadow: 0 0 30px rgba(0,0,0,0.6); }
+      .mobile-menu { display: inline-flex; }
+      .composer-hint { flex-direction: column; gap: 2px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-header">
+        <div class="brand">
+          <span class="brand-dot"></span>
+          <span>Antigravity Web</span>
+        </div>
+        <button class="btn-icon mobile-menu" id="closeSidebar" title="Cerrar">✕</button>
+      </div>
+
+      <button class="btn-new" id="btnNewChat">+ Nueva conversación</button>
+
+      <div class="sessions" id="sessionList"></div>
+
+      <div class="sidebar-footer">
+        <div class="meta-row">
+          <span>agy CLI</span>
+          <span class="pill" id="agyBadge">...</span>
+        </div>
+        <div class="meta-row">
+          <span>HA API</span>
+          <span class="pill" id="haBadge">...</span>
+        </div>
+        <div class="meta-row">
+          <span>Google Login</span>
+          <span class="pill" id="authBadge">...</span>
+        </div>
+        <button class="btn-auth" id="btnOpenAuth">Gestionar cuenta Google</button>
+      </div>
+    </aside>
+
+    <main class="main" id="dropZone">
+      <div class="drop-overlay" id="dropOverlay">Suelta tus imágenes o archivos aquí</div>
+
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="btn-icon mobile-menu" id="openSidebar" title="Menú">☰</button>
+          <span class="chat-title" id="chatTitle">Antigravity para Home Assistant</span>
+        </div>
+        <div class="topbar-right">
+          <span class="pill" id="wsBadge" title="Carpeta de trabajo">/config</span>
+          <button class="btn-icon" id="btnTopAuth" title="Login Google">🔑 Cuenta</button>
+        </div>
+      </header>
+
+      <section class="messages" id="messages">
+        <div class="empty-state" id="emptyState">
+          <h2>Antigravity listo en tu Home Assistant</h2>
+          <p>Pídeme editar automatizaciones, revisar YAML, diagnosticar logs o analizar capturas de pantalla — usando tu suscripción oficial de Google.</p>
+          <div class="quick-tips">
+            <div class="tip-card">
+              <strong>Copiar y pegar normal</strong>
+              Usa Ctrl+C y Ctrl+V sin cancelar procesos.
+            </div>
+            <div class="tip-card">
+              <strong>Fotos y capturas</strong>
+              Pega (Ctrl+V), arrastra o pulsa 📎 para adjuntar imágenes.
+            </div>
+            <div class="tip-card">
+              <strong>Acceso a HA</strong>
+              Trabaja directo sobre <code>/config</code> y la API del Supervisor.
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <div class="status-line" id="statusLine"></div>
+
+      <div class="composer-wrap">
+        <div class="composer">
+          <div class="pending-atts" id="pendingAtts"></div>
+          <div class="composer-row">
+            <input type="file" id="fileInput" multiple hidden accept="image/*,.yaml,.yml,.json,.txt,.log,.py,.md,.sh" />
+            <button class="btn-icon" id="btnAttach" title="Adjuntar imagen o archivo">📎</button>
+            <textarea id="prompt" rows="1" placeholder="Escribe un mensaje... (Enter envía, Shift+Enter nueva línea, Ctrl+V pega capturas)"></textarea>
+            <button class="btn-send" id="btnSend">Enviar</button>
+          </div>
+        </div>
+        <div class="composer-hint">
+          <span>Enter: enviar · Shift+Enter: salto de línea · Ctrl+V: pegar foto</span>
+          <span id="modelHint"></span>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Auth Modal -->
+  <div class="modal-backdrop" id="authModal">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>Login oficial de Google (agy CLI)</h3>
+        <button class="btn-icon" id="btnCloseAuth">✕</button>
+      </div>
+      <ol class="modal-steps">
+        <li>Pulsa <strong>Iniciar login</strong> para lanzar <code>agy</code> en modo remoto.</li>
+        <li>Si te pide elegir método, pulsa <strong>Enviar "1" (Google OAuth)</strong>.</li>
+        <li>Abre la URL de Google en tu navegador, inicia sesión con tu cuenta Gemini y pega el código de verificación abajo.</li>
+      </ol>
+      <div class="auth-actions">
+        <button class="btn-send" id="btnAuthStart">Iniciar login</button>
+        <button class="btn-icon" id="btnAuthSend1">Enviar "1" (Google OAuth)</button>
+        <button class="btn-icon" id="btnAuthStop">Detener proceso</button>
+        <button class="btn-icon" id="btnAuthLogout" style="color: var(--danger);">Cerrar sesión</button>
+      </div>
+      <div class="auth-url-box" id="authUrlBox">
+        <a class="btn-open-url" id="authUrlLink" href="#" target="_blank" rel="noopener noreferrer">Abrir página de Google Login</a>
+        <button class="btn-mini" id="btnCopyAuthUrl">Copiar URL</button>
+      </div>
+      <div class="auth-input-row">
+        <input type="text" id="authCodeInput" placeholder="Pega aquí el código de verificación o texto para enviar..." />
+        <button class="btn-icon" id="btnAuthSendCode">Enviar</button>
+      </div>
+      <pre class="auth-log" id="authLog">Pulsa "Iniciar login" para comenzar...</pre>
+    </div>
+  </div>
+
+  <!-- Lightbox -->
+  <div class="lightbox" id="lightbox">
+    <img id="lightboxImg" src="" alt="Vista previa" />
+  </div>
+
+  <script>
+    const state = {
+      sessionId: null,
+      sessions: [],
+      attachments: [],
+      streaming: false,
+      authPoll: null,
+      detectedUrl: null,
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function renderMarkdown(raw) {
+      let text = String(raw || "");
+      const codeBlocks = [];
+      text = text.replace(/```([a-zA-Z0-9_-]*)\n?([\s\S]*?)```/g, (_, lang, code) => {
+        const idx = codeBlocks.length;
+        codeBlocks.push({ lang: lang || "code", code });
+        return `@@CODEBLOCK_${idx}@@`;
+      });
+
+      text = escapeHtml(text);
+
+      // Headings
+      text = text.replace(/^### (.+)$/gm, "<h3>$1</h3>");
+      text = text.replace(/^## (.+)$/gm, "<h2>$1</h2>");
+      text = text.replace(/^# (.+)$/gm, "<h1>$1</h1>");
+
+      // Inline code
+      text = text.replace(/`([^`\n]+)`/g, "<code>$1</code>");
+
+      // Bold & italic
+      text = text.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
+      text = text.replace(/\*([^*\n]+)\*/g, "<em>$1</em>");
+
+      // Markdown links
+      text = text.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+
+      // Paragraphs & line breaks
+      const blocks = text.split(/\n{2,}/).map((b) => {
+        if (/^<h[1-3]>/.test(b)) return b;
+        if (/^@@CODEBLOCK_\d+@@$/.test(b.trim())) return b;
+        if (b.split("\n").every((l) => /^[-*] /.test(l.trim()))) {
+          const items = b.split("\n").map((l) => `<li>${l.trim().slice(2)}</li>`).join("");
+          return `<ul>${items}</ul>`;
+        }
+        return `<p>${b.replace(/\n/g, "<br>")}</p>`;
+      });
+
+      let html = blocks.join("\n");
+      codeBlocks.forEach((blk, idx) => {
+        const safeCode = escapeHtml(blk.code.replace(/\n$/, ""));
+        const encoded = encodeURIComponent(blk.code);
+        html = html.replace(
+          `@@CODEBLOCK_${idx}@@`,
+          `<div class="code-wrap"><div class="code-head"><span>${escapeHtml(blk.lang)}</span><button class="code-copy" data-code="${encoded}">Copiar</button></div><pre><code>${safeCode}</code></pre></div>`
+        );
+      });
+      return html;
+    }
+
+    async function copyText(text, btn) {
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+      }
+      if (btn) {
+        const old = btn.textContent;
+        btn.textContent = "¡Copiado!";
+        setTimeout(() => (btn.textContent = old), 1200);
+      }
+    }
+
+    function setStatus(text, active = false) {
+      const el = $("statusLine");
+      if (!text) {
+        el.innerHTML = "";
+        return;
+      }
+      el.innerHTML = `${active ? '<span class="pulse"></span>' : ""}<span>${escapeHtml(text)}</span>`;
+    }
+
+    async function loadStatus() {
+      try {
+        const res = await fetch("./api/status");
+        const s = await res.json();
+
+        const agy = $("agyBadge");
+        if (s.agy_installed) {
+          agy.textContent = s.agy_version || "OK";
+          agy.className = "pill ok";
+        } else {
+          agy.textContent = "Falta";
+          agy.className = "pill err";
+        }
+
+        const ha = $("haBadge");
+        ha.textContent = s.ha_api_available ? "Conectado" : "Local";
+        ha.className = s.ha_api_available ? "pill ok" : "pill warn";
+
+        const auth = $("authBadge");
+        auth.textContent = s.has_auth_files ? "Activa" : "Sin login";
+        auth.className = s.has_auth_files ? "pill ok" : "pill warn";
+
+        $("wsBadge").textContent = s.workspace_dir || "/config";
+        $("modelHint").textContent = s.model ? `Modelo: ${s.model}` : "Modelo por defecto de agy";
+      } catch (e) {
+        setStatus("No se pudo conectar con el servidor del add-on.");
+      }
+    }
+
+    async function loadSessions() {
+      const res = await fetch("./api/sessions");
+      const data = await res.json();
+      state.sessions = data.sessions || [];
+      renderSessions();
+    }
+
+    function renderSessions() {
+      const list = $("sessionList");
+      if (!state.sessions.length) {
+        list.innerHTML = '<div style="padding:12px;color:var(--text-muted);font-size:12px;">Sin conversaciones aún.</div>';
+        return;
+      }
+      list.innerHTML = "";
+      for (const s of state.sessions) {
+        const item = document.createElement("div");
+        item.className = "session-item" + (s.id === state.sessionId ? " active" : "");
+        item.innerHTML = `<span class="session-title">${escapeHtml(s.title)}</span><button class="session-del" title="Eliminar">🗑</button>`;
+        item.addEventListener("click", () => openSession(s.id));
+        item.querySelector(".session-del").addEventListener("click", async (ev) => {
+          ev.stopPropagation();
+          await fetch(`./api/sessions/${s.id}`, { method: "DELETE" });
+          if (state.sessionId === s.id) {
+            state.sessionId = null;
+            clearMessages();
+          }
+          loadSessions();
+        });
+        list.appendChild(item);
+      }
+    }
+
+    function clearMessages() {
+      const box = $("messages");
+      box.innerHTML = "";
+      box.appendChild($("emptyState") || createEmptyState());
+      $("emptyState").style.display = "block";
+      $("chatTitle").textContent = "Antigravity para Home Assistant";
+    }
+
+    function createEmptyState() {
+      const div = document.createElement("div");
+      div.id = "emptyState";
+      div.className = "empty-state";
+      div.innerHTML = `<h2>Antigravity listo en tu Home Assistant</h2>
+        <p>Pídeme editar automatizaciones, revisar YAML, diagnosticar logs o analizar capturas de pantalla.</p>`;
+      return div;
+    }
+
+    function hideEmpty() {
+      const el = $("emptyState");
+      if (el) el.style.display = "none";
+    }
+
+    function appendMessageEl(role, text, attachments = [], isError = false) {
+      hideEmpty();
+      const wrap = document.createElement("div");
+      wrap.className = `msg ${role}` + (isError ? " error" : "");
+
+      const bubble = document.createElement("div");
+      bubble.className = "bubble";
+
+      if (attachments && attachments.length) {
+        const grid = document.createElement("div");
+        grid.className = "att-grid";
+        for (const att of attachments) {
+          if (att.is_image && att.url) {
+            const img = document.createElement("img");
+            img.src = att.url;
+            img.alt = att.name || "imagen";
+            img.className = "att-thumb";
+            img.addEventListener("click", () => openLightbox(att.url));
+            grid.appendChild(img);
+          } else {
+            const a = document.createElement("a");
+            a.href = att.url || "#";
+            a.target = "_blank";
+            a.className = "att-file";
+            a.textContent = `📄 ${att.name || "archivo"}`;
+            grid.appendChild(a);
+          }
+        }
+        bubble.appendChild(grid);
+      }
+
+      const content = document.createElement("div");
+      content.className = "msg-content";
+      if (role === "assistant") {
+        content.innerHTML = renderMarkdown(text);
+      } else {
+        content.innerHTML = escapeHtml(text).replace(/\n/g, "<br>");
+      }
+      bubble.appendChild(content);
+      wrap.appendChild(bubble);
+
+      if (role === "assistant") {
+        const actions = document.createElement("div");
+        actions.className = "msg-actions";
+        const copyBtn = document.createElement("button");
+        copyBtn.className = "btn-mini";
+        copyBtn.textContent = "Copiar respuesta";
+        copyBtn.addEventListener("click", () => copyText(wrap.dataset.raw || text, copyBtn));
+        actions.appendChild(copyBtn);
+        wrap.appendChild(actions);
+        wrap.dataset.raw = text || "";
+      }
+
+      bindCodeCopy(bubble);
+      $("messages").appendChild(wrap);
+      scrollToBottom();
+      return { wrap, content };
+    }
+
+    function bindCodeCopy(container) {
+      container.querySelectorAll(".code-copy").forEach((btn) => {
+        if (btn.dataset.bound) return;
+        btn.dataset.bound = "1";
+        btn.addEventListener("click", () => {
+          copyText(decodeURIComponent(btn.dataset.code || ""), btn);
+        });
+      });
+    }
+
+    function scrollToBottom() {
+      const m = $("messages");
+      m.scrollTop = m.scrollHeight;
+    }
+
+    async function openSession(sid) {
+      const res = await fetch(`./api/sessions/${sid}`);
+      if (!res.ok) return;
+      const s = await res.json();
+      state.sessionId = s.id;
+      $("chatTitle").textContent = s.title || "Conversación";
+      const box = $("messages");
+      const empty = $("emptyState");
+      box.innerHTML = "";
+      if (empty) {
+        box.appendChild(empty);
+        empty.style.display = s.messages && s.messages.length ? "none" : "block";
+      }
+      for (const m of s.messages || []) {
+        appendMessageEl(m.role, m.text || "", m.attachments || []);
+      }
+      renderSessions();
+      $("sidebar").classList.remove("open");
+    }
+
+    async function newSession() {
+      state.sessionId = null;
+      const box = $("messages");
+      const empty = $("emptyState") || createEmptyState();
+      box.innerHTML = "";
+      box.appendChild(empty);
+      empty.style.display = "block";
+      $("chatTitle").textContent = "Nueva conversación";
+      renderSessions();
+      $("sidebar").classList.remove("open");
+      $("prompt").focus();
+    }
+
+    // Uploads (paste / drag & drop / file picker)
+    async function uploadFiles(fileList) {
+      const files = Array.from(fileList || []).filter(Boolean);
+      if (!files.length) return;
+      const form = new FormData();
+      for (const f of files) {
+        form.append("file", f, f.name || `captura_${Date.now()}.png`);
+      }
+      setStatus("Subiendo archivo(s)...", true);
+      try {
+        const res = await fetch("./api/upload", { method: "POST", body: form });
+        const data = await res.json();
+        if (!res.ok) {
+          setStatus(data.error || "Error subiendo archivo.");
+          return;
+        }
+        state.attachments.push(...(data.files || []));
+        renderPendingAttachments();
+        setStatus("");
+      } catch (e) {
+        setStatus("Error de red al subir el archivo.");
+      }
+    }
+
+    function renderPendingAttachments() {
+      const el = $("pendingAtts");
+      el.innerHTML = "";
+      state.attachments.forEach((att, idx) => {
+        const item = document.createElement("div");
+        item.className = "pending-item";
+        if (att.is_image) {
+          item.innerHTML = `<img src="${att.url}" alt="${escapeHtml(att.name)}" />`;
+        } else {
+          item.innerHTML = `<span>📄 ${escapeHtml(att.name)}</span>`;
+        }
+        const rm = document.createElement("button");
+        rm.className = "pending-remove";
+        rm.textContent = "×";
+        rm.addEventListener("click", () => {
+          state.attachments.splice(idx, 1);
+          renderPendingAttachments();
+        });
+        item.appendChild(rm);
+        el.appendChild(item);
+      });
+    }
+
+    async function sendMessage() {
+      if (state.streaming) {
+        await stopStreaming();
+        return;
+      }
+      const promptEl = $("prompt");
+      const text = promptEl.value.trim();
+      const atts = [...state.attachments];
+      if (!text && !atts.length) return;
+
+      promptEl.value = "";
+      autoResize();
+      state.attachments = [];
+      renderPendingAttachments();
+
+      appendMessageEl("user", text, atts);
+      const assistantUI = appendMessageEl("assistant", "", []);
+      let rawText = "";
+
+      setStreaming(true);
+      setStatus("Conectando con Antigravity...", true);
+
+      try {
+        const res = await fetch("./api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            session_id: state.sessionId,
+            message: text,
+            attachments: atts,
+          }),
+        });
+
+        if (!res.ok || !res.body) {
+          const err = await res.text();
+          assistantUI.wrap.classList.add("error");
+          assistantUI.content.textContent = err || "Error llamando al servidor.";
+          return;
+        }
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder("utf-8");
+        let buffer = "";
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+
+          const parts = buffer.split("\n\n");
+          buffer = parts.pop() || "";
+
+          for (const part of parts) {
+            let evType = "message";
+            let dataStr = "";
+            for (const line of part.split("\n")) {
+              if (line.startsWith("event:")) evType = line.slice(6).trim();
+              else if (line.startsWith("data:")) dataStr += line.slice(5).trim();
+            }
+            if (!dataStr) continue;
+            let payload = {};
+            try { payload = JSON.parse(dataStr); } catch { continue; }
+
+            if (evType === "session") {
+              state.sessionId = payload.session_id;
+              if (payload.title) $("chatTitle").textContent = payload.title;
+            } else if (evType === "status") {
+              setStatus(payload.text || "Pensando...", true);
+            } else if (evType === "delta") {
+              rawText += payload.text || "";
+              assistantUI.wrap.dataset.raw = rawText;
+              assistantUI.content.innerHTML = renderMarkdown(rawText);
+              bindCodeCopy(assistantUI.content);
+              scrollToBottom();
+            } else if (evType === "replace") {
+              rawText = payload.text || "";
+              assistantUI.wrap.dataset.raw = rawText;
+              assistantUI.content.innerHTML = renderMarkdown(rawText);
+              bindCodeCopy(assistantUI.content);
+              scrollToBottom();
+            } else if (evType === "error") {
+              assistantUI.wrap.classList.add("error");
+              const errMsg = payload.text || "Error desconocido.";
+              rawText = rawText ? `${rawText}\n\n${errMsg}` : errMsg;
+              assistantUI.wrap.dataset.raw = rawText;
+              assistantUI.content.innerHTML = renderMarkdown(rawText);
+              scrollToBottom();
+            } else if (evType === "done") {
+              if (!rawText) {
+                assistantUI.content.innerHTML = '<em style="color:var(--text-muted)">(Sin respuesta)</em>';
+              }
+            }
+          }
+        }
+      } catch (e) {
+        assistantUI.wrap.classList.add("error");
+        assistantUI.content.textContent = "Se perdió la conexión con el add-on.";
+      } finally {
+        setStreaming(false);
+        setStatus("");
+        loadSessions();
+        loadStatus();
+      }
+    }
+
+    async function stopStreaming() {
+      if (!state.sessionId) return;
+      await fetch("./api/chat/stop", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ session_id: state.sessionId }),
+      });
+      setStatus("Deteniendo proceso...", true);
+    }
+
+    function setStreaming(flag) {
+      state.streaming = flag;
+      const btn = $("btnSend");
+      btn.textContent = flag ? "Detener" : "Enviar";
+      btn.classList.toggle("stop", flag);
+    }
+
+    function autoResize() {
+      const ta = $("prompt");
+      ta.style.height = "auto";
+      ta.style.height = Math.min(ta.scrollHeight, 200) + "px";
+    }
+
+    function openLightbox(url) {
+      $("lightboxImg").src = url;
+      $("lightbox").classList.add("open");
+    }
+
+    // Auth modal logic
+    function openAuthModal() {
+      $("authModal").classList.add("open");
+      pollAuthStatus();
+      if (!state.authPoll) {
+        state.authPoll = setInterval(pollAuthStatus, 1000);
+      }
+    }
+
+    function closeAuthModal() {
+      $("authModal").classList.remove("open");
+      if (state.authPoll) {
+        clearInterval(state.authPoll);
+        state.authPoll = null;
+      }
+      loadStatus();
+    }
+
+    async function pollAuthStatus() {
+      try {
+        const res = await fetch("./api/auth/status");
+        const data = await res.json();
+        $("authLog").textContent = data.output || (data.running ? "Esperando salida de agy..." : "Sin proceso de login activo.");
+        $("authLog").scrollTop = $("authLog").scrollHeight;
+        if (data.detected_url) {
+          state.detectedUrl = data.detected_url;
+          $("authUrlLink").href = data.detected_url;
+          $("authUrlBox").classList.add("visible");
+        } else {
+          $("authUrlBox").classList.remove("visible");
+        }
+        const badge = $("authBadge");
+        badge.textContent = data.has_auth_files ? "Activa" : "Sin login";
+        badge.className = data.has_auth_files ? "pill ok" : "pill warn";
+      } catch {}
+    }
+
+    // Events
+    $("btnNewChat").addEventListener("click", newSession);
+    $("btnSend").addEventListener("click", sendMessage);
+    $("btnAttach").addEventListener("click", () => $("fileInput").click());
+    $("fileInput").addEventListener("change", (e) => {
+      uploadFiles(e.target.files);
+      e.target.value = "";
+    });
+
+    $("prompt").addEventListener("input", autoResize);
+    $("prompt").addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        sendMessage();
+      }
+    });
+    $("prompt").addEventListener("paste", (e) => {
+      const items = e.clipboardData?.items || [];
+      const files = [];
+      for (const item of items) {
+        if (item.kind === "file") {
+          const f = item.getAsFile();
+          if (f) files.push(f);
+        }
+      }
+      if (files.length) {
+        e.preventDefault();
+        uploadFiles(files);
+      }
+    });
+
+    // Drag & drop
+    const dropZone = $("dropZone");
+    let dragDepth = 0;
+    dropZone.addEventListener("dragenter", (e) => {
+      e.preventDefault();
+      dragDepth++;
+      $("dropOverlay").classList.add("visible");
+    });
+    dropZone.addEventListener("dragover", (e) => e.preventDefault());
+    dropZone.addEventListener("dragleave", () => {
+      dragDepth = Math.max(0, dragDepth - 1);
+      if (!dragDepth) $("dropOverlay").classList.remove("visible");
+    });
+    dropZone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dragDepth = 0;
+      $("dropOverlay").classList.remove("visible");
+      if (e.dataTransfer?.files?.length) uploadFiles(e.dataTransfer.files);
+    });
+
+    // Auth modal events
+    $("btnOpenAuth").addEventListener("click", openAuthModal);
+    $("btnTopAuth").addEventListener("click", openAuthModal);
+    $("btnCloseAuth").addEventListener("click", closeAuthModal);
+    $("btnAuthStart").addEventListener("click", async () => {
+      await fetch("./api/auth/start", { method: "POST" });
+      pollAuthStatus();
+    });
+    $("btnAuthSend1").addEventListener("click", async () => {
+      await fetch("./api/auth/input", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: "1", enter: true }),
+      });
+      pollAuthStatus();
+    });
+    $("btnAuthSendCode").addEventListener("click", async () => {
+      const val = $("authCodeInput").value.trim();
+      if (!val) return;
+      await fetch("./api/auth/input", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: val, enter: true }),
+      });
+      $("authCodeInput").value = "";
+      pollAuthStatus();
+    });
+    $("authCodeInput").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") $("btnAuthSendCode").click();
+    });
+    $("btnAuthStop").addEventListener("click", async () => {
+      await fetch("./api/auth/stop", { method: "POST" });
+      pollAuthStatus();
+    });
+    $("btnAuthLogout").addEventListener("click", async () => {
+      await fetch("./api/auth/logout", { method: "POST" });
+      pollAuthStatus();
+    });
+    $("btnCopyAuthUrl").addEventListener("click", () => {
+      if (state.detectedUrl) copyText(state.detectedUrl, $("btnCopyAuthUrl"));
+    });
+
+    // Mobile sidebar & lightbox
+    $("openSidebar").addEventListener("click", () => $("sidebar").classList.add("open"));
+    $("closeSidebar").addEventListener("click", () => $("sidebar").classList.remove("open"));
+    $("lightbox").addEventListener("click", () => $("lightbox").classList.remove("open"));
+
+    // Init
+    loadStatus();
+    loadSessions();
+  </script>
+</body>
+</html>
