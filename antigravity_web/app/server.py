@@ -50,14 +50,21 @@ logging.basicConfig(
 )
 logger = logging.getLogger("antigravity_web")
 
-ANSI_RE = re.compile(r"\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])")
-URL_RE = re.compile(r"https://[^\s\x00-\x1f<>\"']+")
+ANSI_RE = re.compile(
+    r"\x1B\][^\x07\x1B]*(?:\x07|\x1B\\)"  # OSC sequences (e.g. OSC 8 links, OSC 11 queries)
+    r"|\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])"  # CSI and standard ANSI sequences
+)
+OSC8_RESIDUE_RE = re.compile(r"8;id=[^;]*;([^;\x07\x1B]+?)(?:8;;|→|$)")
+URL_RE = re.compile(r"https://[^\s\x00-\x1f<>\"'\\]+")
 
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}
 
 
 def strip_ansi(text: str) -> str:
-    return ANSI_RE.sub("", text).replace("\r\n", "\n").replace("\r", "\n")
+    cleaned = ANSI_RE.sub("", text).replace("\r\n", "\n").replace("\r", "\n")
+    cleaned = re.sub(r"8;id=[^;]*;", "", cleaned)
+    cleaned = cleaned.replace("8;;", "").replace("11;?", "")
+    return cleaned
 
 
 def find_agy_bin() -> str | None:
@@ -292,8 +299,13 @@ class AuthFlowManager:
         if not matches:
             return
         for url in reversed(matches):
-            if "accounts.google.com" in url or "oauth" in url.lower() or "antigravity.google" in url:
-                self.detected_url = url.rstrip(".,);]")
+            clean = url.rstrip(".,);]")
+            # Strip trailing OSC 8 markers if glued to the URL
+            for marker in ("8;;", "→"):
+                if marker in clean:
+                    clean = clean.split(marker, 1)[0]
+            if "accounts.google.com" in clean or "oauth" in clean.lower() or "antigravity.google" in clean:
+                self.detected_url = clean
                 return
 
     async def send_input(self, text: str, press_enter: bool = True) -> dict[str, Any]:
@@ -304,6 +316,32 @@ class AuthFlowManager:
             os.write(self.master_fd, payload.encode("utf-8"))
         except OSError as exc:
             return {"error": f"No se pudo enviar entrada al proceso: {exc}"}
+        await asyncio.sleep(0.15)
+        return self.status()
+
+    async def send_key(self, key: str) -> dict[str, Any]:
+        if not self.running or self.master_fd is None:
+            return {"error": "No hay una sesión de login activa."}
+        key_map = {
+            "enter": "\r",
+            "tab": "\t",
+            "shift_tab": "\x1b[Z",
+            "up": "\x1b[A",
+            "down": "\x1b[B",
+            "left": "\x1b[D",
+            "right": "\x1b[C",
+            "space": " ",
+            "esc": "\x1b",
+            "ctrl_c": "\x03",
+            "ctrl_d": "\x04",
+        }
+        seq = key_map.get(key.lower())
+        if seq is None:
+            return {"error": f"Tecla no soportada: {key}"}
+        try:
+            os.write(self.master_fd, seq.encode("utf-8"))
+        except OSError as exc:
+            return {"error": f"No se pudo enviar tecla al proceso: {exc}"}
         await asyncio.sleep(0.15)
         return self.status()
 
@@ -465,9 +503,12 @@ async def handle_auth_start(_request: web.Request) -> web.Response:
 
 async def handle_auth_input(request: web.Request) -> web.Response:
     body = await request.json()
-    text = str(body.get("text", ""))
-    press_enter = bool(body.get("enter", True))
-    result = await auth_manager.send_input(text, press_enter=press_enter)
+    if "key" in body and body["key"]:
+        result = await auth_manager.send_key(str(body["key"]))
+    else:
+        text = str(body.get("text", ""))
+        press_enter = bool(body.get("enter", True))
+        result = await auth_manager.send_input(text, press_enter=press_enter)
     status_code = 400 if "error" in result else 200
     return web.json_response(result, status=status_code)
 

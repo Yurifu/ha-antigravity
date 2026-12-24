@@ -796,9 +796,17 @@
       </ol>
       <div class="auth-actions">
         <button class="btn-send" id="btnAuthStart">Iniciar login</button>
-        <button class="btn-icon" id="btnAuthSend1">Enviar "1" (Google OAuth)</button>
-        <button class="btn-icon" id="btnAuthStop">Detener proceso</button>
+        <button class="btn-icon" id="btnAuthSend1">1 (Google OAuth)</button>
+        <button class="btn-icon" id="btnAuthStop">Detener</button>
         <button class="btn-icon" id="btnAuthLogout" style="color: var(--danger);">Cerrar sesión</button>
+      </div>
+      <div class="auth-actions" aria-label="Controles de teclado para el asistente inicial">
+        <button class="btn-icon" data-auth-key="up" title="Flecha arriba">↑</button>
+        <button class="btn-icon" data-auth-key="down" title="Flecha abajo">↓</button>
+        <button class="btn-icon" data-auth-key="tab" title="Siguiente botón (Tab)">Tab</button>
+        <button class="btn-icon" data-auth-key="space" title="Marcar / Desmarcar">Espacio</button>
+        <button class="btn-icon" data-auth-key="enter" title="Confirmar / Next / Done" style="border-color: var(--accent);">↵ Enter</button>
+        <button class="btn-icon" data-auth-key="ctrl_d" title="Salir de agy al terminar">Ctrl+D</button>
       </div>
       <div class="auth-url-box" id="authUrlBox">
         <a class="btn-open-url" id="authUrlLink" href="#" target="_blank" rel="noopener noreferrer">Abrir página de Google Login</a>
@@ -1389,14 +1397,23 @@
     });
     $("btnAuthSendCode").addEventListener("click", async () => {
       const val = $("authCodeInput").value.trim();
-      if (!val) return;
       await fetch("./api/auth/input", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: val, enter: true }),
+        body: JSON.stringify(val ? { text: val, enter: true } : { key: "enter" }),
       });
       $("authCodeInput").value = "";
       pollAuthStatus();
+    });
+    document.querySelectorAll("[data-auth-key]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        await fetch("./api/auth/input", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ key: btn.dataset.authKey }),
+        });
+        pollAuthStatus();
+      });
     });
     $("authCodeInput").addEventListener("keydown", (e) => {
       if (e.key === "Enter") $("btnAuthSendCode").click();
